@@ -14,17 +14,40 @@ import (
 	"fingerprint-lab/internal/collector"
 	"fingerprint-lab/internal/report"
 	"fingerprint-lab/internal/storage"
+	"fingerprint-lab/internal/ui"
 )
 
 type Server struct {
-	store *storage.Store
+	store     *storage.Store
+	templates *templateSet
+}
+
+type templateSet struct {
+	templates *template.Template
+}
+
+func (t *templateSet) Execute(w http.ResponseWriter, name string, data any) error {
+	return t.templates.ExecuteTemplate(w, name, data)
 }
 
 func New(store *storage.Store) http.Handler {
-	server := &Server{store: store}
+	templates, err := ui.Templates()
+	if err != nil {
+		panic(err)
+	}
+	staticHandler, err := ui.StaticHandler()
+	if err != nil {
+		panic(err)
+	}
+
+	server := &Server{
+		store:     store,
+		templates: &templateSet{templates: templates},
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", server.handleHome)
 	mux.HandleFunc("GET /record", server.handleRecord)
+	mux.Handle("GET /static/", http.StripPrefix("/static/", staticHandler))
 	mux.HandleFunc("GET /api/profiles", server.handleListProfiles)
 	mux.HandleFunc("POST /api/profiles", server.handleCreateProfile)
 	mux.HandleFunc("DELETE /api/profiles/{id}", server.handleDeleteProfile)
@@ -40,7 +63,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := homeTemplate.Execute(w, map[string]any{
+	if err := s.templates.Execute(w, "home", map[string]any{
 		"Profiles": profiles,
 		"Error":    err,
 	}); err != nil {
@@ -50,7 +73,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleRecord(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := recordTemplate.Execute(w, nil); err != nil {
+	if err := s.templates.Execute(w, "record", nil); err != nil {
 		slog.Error("render record", "error", err)
 	}
 }
@@ -448,106 +471,3 @@ func firstString(values ...string) string {
 	}
 	return ""
 }
-
-var homeTemplate = template.Must(template.New("home").Parse(`<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Fingerprint Lab</title>
-</head>
-<body>
-  <main>
-    <h1>Fingerprint Lab</h1>
-    <p>Local browser-similarity observability server.</p>
-    <p>Status: running</p>
-    <p><a href="/record">Record this browser</a></p>
-
-    <h2>Browser Profiles</h2>
-    {{if .Error}}
-      <p>Profiles unavailable.</p>
-    {{else if .Profiles}}
-      <ul>
-        {{range .Profiles}}
-          <li>{{if .BrowserName}}{{.BrowserName}}{{else}}Unknown browser{{end}}{{if .BrowserVersion}} {{.BrowserVersion}}{{end}}{{if .Platform}} on {{.Platform}}{{end}}</li>
-        {{end}}
-      </ul>
-    {{else}}
-      <p>No browser profiles captured yet.</p>
-    {{end}}
-  </main>
-</body>
-</html>
-`))
-
-var recordTemplate = template.Must(template.New("record").Parse(`<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Record Browser - Fingerprint Lab</title>
-</head>
-<body>
-  <main>
-    <h1>Record Browser</h1>
-    <p id="status">Capturing this browser...</p>
-    <pre id="result"></pre>
-  </main>
-  <script>
-    async function collect() {
-      const uaData = navigator.userAgentData ? {
-        brands: navigator.userAgentData.brands,
-        mobile: navigator.userAgentData.mobile,
-        platform: navigator.userAgentData.platform,
-        high_entropy: navigator.userAgentData.getHighEntropyValues ? await navigator.userAgentData.getHighEntropyValues([
-          'architecture', 'bitness', 'fullVersionList', 'model', 'platformVersion', 'uaFullVersion', 'wow64'
-        ]) : null
-      } : null;
-
-      return {
-        label: '',
-        browser: {
-          user_agent: navigator.userAgent,
-          language: navigator.language,
-          languages: navigator.languages,
-          platform: navigator.platform,
-          user_agent_data: uaData,
-          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-          screen: {
-            width: screen.width,
-            height: screen.height,
-            color_depth: screen.colorDepth,
-            pixel_depth: screen.pixelDepth
-          },
-          viewport: {
-            width: window.innerWidth,
-            height: window.innerHeight
-          },
-          device_pixel_ratio: window.devicePixelRatio
-        }
-      };
-    }
-
-    async function record() {
-      const status = document.getElementById('status');
-      const result = document.getElementById('result');
-      try {
-        const response = await fetch('/api/profiles', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify(await collect())
-        });
-        const data = await response.json();
-        status.textContent = response.ok ? 'Captured' : 'Capture failed';
-        result.textContent = JSON.stringify(data, null, 2);
-      } catch (error) {
-        status.textContent = 'Capture failed';
-        result.textContent = String(error);
-      }
-    }
-
-    record();
-  </script>
-</body>
-</html>
-`))
