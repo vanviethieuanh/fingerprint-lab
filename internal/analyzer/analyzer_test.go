@@ -2,6 +2,7 @@ package analyzer
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 
 	"fingerprint-lab/internal/storage"
@@ -128,6 +129,106 @@ func TestAnalyzeReportsTLSDifferencesAndLimits(t *testing.T) {
 	for _, field := range []string{"tls.version", "tls.negotiated_protocol", "tls.cipher_suite", "tls.did_resume", "tls.ja3", "http2.settings"} {
 		if !fields[field] {
 			t.Fatalf("expected issue field %q in %+v", field, report.Issues)
+		}
+	}
+}
+
+func TestReportJSONShapeIsStable(t *testing.T) {
+	t.Parallel()
+
+	client := storage.Observation{
+		ID:   "obs_client",
+		Data: json.RawMessage(`{"http":{"protocol":"HTTP/1.1","user_agent":"python-requests/2.32","headers":{"Accept":["*/*"]}},"tls":{"present":false}}`),
+	}
+	profile := ProfileObservation{
+		Profile: storage.Profile{ID: "profile_chrome", BrowserName: "Chrome", BrowserVersion: "137"},
+		Observation: storage.Observation{
+			Label: "Chrome 137",
+			Data:  json.RawMessage(`{"http":{"protocol":"HTTP/2.0","user_agent":"Mozilla/5.0 Chrome/137.0.0.0 Safari/537.36","headers":{"Accept":["text/html"],"Accept-Language":["en-US"],"Sec-Ch-Ua":["Chromium"]}},"tls":{"present":true,"version":"TLS 1.3","negotiated_protocol":"h2","cipher_suite":"TLS_AES_128_GCM_SHA256"}}`),
+		},
+	}
+
+	report, err := Analyze(client, []ProfileObservation{profile})
+	if err != nil {
+		t.Fatalf("analyze: %v", err)
+	}
+
+	raw, err := json.Marshal(report)
+	if err != nil {
+		t.Fatalf("marshal report: %v", err)
+	}
+
+	var decoded map[string]any
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("unmarshal report: %v", err)
+	}
+	for _, key := range []string{"observation_id", "best_match", "ranked_matches", "issues"} {
+		if _, ok := decoded[key]; !ok {
+			t.Fatalf("missing top-level report key %q in %s", key, raw)
+		}
+	}
+
+	bestMatch, ok := decoded["best_match"].(map[string]any)
+	if !ok {
+		t.Fatalf("best_match has type %T", decoded["best_match"])
+	}
+	for _, key := range []string{"profile_id", "label", "similarity"} {
+		if _, ok := bestMatch[key]; !ok {
+			t.Fatalf("missing best_match key %q in %v", key, bestMatch)
+		}
+	}
+
+	issues, ok := decoded["issues"].([]any)
+	if !ok || len(issues) == 0 {
+		t.Fatalf("issues = %T/%v, want non-empty array", decoded["issues"], decoded["issues"])
+	}
+	issue, ok := issues[0].(map[string]any)
+	if !ok {
+		t.Fatalf("first issue has type %T", issues[0])
+	}
+	for _, key := range []string{"category", "severity", "field", "message"} {
+		if _, ok := issue[key]; !ok {
+			t.Fatalf("missing issue key %q in %v", key, issue)
+		}
+	}
+}
+
+func TestReportRegressionForObviousClientMismatch(t *testing.T) {
+	t.Parallel()
+
+	client := storage.Observation{
+		ID:   "obs_client",
+		Data: json.RawMessage(`{"http":{"protocol":"HTTP/1.1","user_agent":"curl/8.7.1","headers":{"Accept":["*/*"]}},"tls":{"present":false}}`),
+	}
+	profile := ProfileObservation{
+		Profile: storage.Profile{ID: "profile_chrome", BrowserName: "Chrome", BrowserVersion: "137"},
+		Observation: storage.Observation{
+			Label: "Chrome 137",
+			Data:  json.RawMessage(`{"http":{"protocol":"HTTP/2.0","user_agent":"Mozilla/5.0 Chrome/137.0.0.0 Safari/537.36","headers":{"Accept":["text/html"],"Accept-Language":["en-US"],"Sec-Ch-Ua":["Chromium"],"Sec-Fetch-Mode":["navigate"]}},"tls":{"present":true,"version":"TLS 1.3","negotiated_protocol":"h2","cipher_suite":"TLS_AES_128_GCM_SHA256"}}`),
+		},
+	}
+
+	report, err := Analyze(client, []ProfileObservation{profile})
+	if err != nil {
+		t.Fatalf("analyze: %v", err)
+	}
+	if report.BestMatch == nil {
+		t.Fatal("expected best match")
+	}
+	if report.BestMatch.ProfileID != "profile_chrome" {
+		t.Fatalf("profile id = %q, want profile_chrome", report.BestMatch.ProfileID)
+	}
+	if report.BestMatch.Similarity >= 70 {
+		t.Fatalf("similarity = %d, want below 70 for obvious mismatch", report.BestMatch.Similarity)
+	}
+
+	fields := make([]string, 0, len(report.Issues))
+	for _, issue := range report.Issues {
+		fields = append(fields, issue.Category+"."+issue.Field)
+	}
+	for _, expected := range []string{"http.protocol", "http.user_agent", "http.headers.accept-language", "http.headers.sec-ch-ua", "http.headers.sec-fetch-mode", "tls.present"} {
+		if !slices.Contains(fields, expected) {
+			t.Fatalf("missing issue %q in %v", expected, fields)
 		}
 	}
 }
