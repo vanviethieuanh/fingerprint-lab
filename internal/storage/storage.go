@@ -282,6 +282,46 @@ order by created_at desc
 	return reports, rows.Err()
 }
 
+func (s *Store) ListRecentReports(ctx context.Context, limit int) ([]Report, error) {
+	if limit <= 0 {
+		return []Report{}, nil
+	}
+	if limit > 50 {
+		limit = 50
+	}
+
+	rows, err := s.db.QueryContext(ctx, `
+select id, observation_id, coalesce(best_profile_id, ''), similarity, report_json, created_at
+from reports
+order by created_at desc
+limit ?
+`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var reports []Report
+	for rows.Next() {
+		var report Report
+		var createdAt string
+		var data string
+		if err := rows.Scan(&report.ID, &report.ObservationID, &report.BestProfileID, &report.Similarity, &data, &createdAt); err != nil {
+			return nil, err
+		}
+
+		parsed, err := parseTime(createdAt)
+		if err != nil {
+			return nil, err
+		}
+		report.CreatedAt = parsed
+		report.Data = json.RawMessage(data)
+		reports = append(reports, report)
+	}
+
+	return reports, rows.Err()
+}
+
 func (s *Store) init(ctx context.Context) error {
 	statements := []string{
 		`pragma foreign_keys = on`,

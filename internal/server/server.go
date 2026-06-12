@@ -22,6 +22,15 @@ type Server struct {
 	templates *templateSet
 }
 
+type dashboardReport struct {
+	ID             string
+	ObservationID  string
+	Similarity     int
+	BestMatchLabel string
+	IssueCount     int
+	CreatedAt      time.Time
+}
+
 type templateSet struct {
 	templates *template.Template
 }
@@ -61,11 +70,17 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Error("list profiles for home", "error", err)
 	}
+	reports, reportsErr := s.listDashboardReports(r.Context())
+	if reportsErr != nil {
+		slog.Error("list reports for home", "error", reportsErr)
+	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := s.templates.Execute(w, "home", map[string]any{
-		"Profiles": profiles,
-		"Error":    err,
+		"Profiles":     profiles,
+		"Reports":      reports,
+		"Error":        err,
+		"ReportsError": reportsErr,
 	}); err != nil {
 		slog.Error("render home", "error", err)
 	}
@@ -239,6 +254,43 @@ func (s *Server) listProfiles(ctx context.Context) ([]storage.Profile, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	return s.store.ListProfiles(ctx)
+}
+
+func (s *Server) listDashboardReports(ctx context.Context) ([]dashboardReport, error) {
+	if s.store == nil {
+		return nil, nil
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+
+	reports, err := s.store.ListRecentReports(ctx, 50)
+	if err != nil {
+		return nil, err
+	}
+
+	summaries := make([]dashboardReport, 0, len(reports))
+	for _, storedReport := range reports {
+		var reportData report.Report
+		if err := json.Unmarshal(storedReport.Data, &reportData); err != nil {
+			return nil, err
+		}
+
+		summary := dashboardReport{
+			ID:            storedReport.ID,
+			ObservationID: storedReport.ObservationID,
+			Similarity:    storedReport.Similarity,
+			IssueCount:    len(reportData.Issues),
+			CreatedAt:     storedReport.CreatedAt,
+		}
+		if reportData.BestMatch != nil {
+			summary.BestMatchLabel = reportData.BestMatch.Label
+			summary.Similarity = reportData.BestMatch.Similarity
+		}
+		summaries = append(summaries, summary)
+	}
+
+	return summaries, nil
 }
 
 func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {

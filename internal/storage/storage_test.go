@@ -7,6 +7,7 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestStoreObservationProfileAndReport(t *testing.T) {
@@ -155,5 +156,48 @@ func TestDeleteProfileReturnsFalseForMissingProfile(t *testing.T) {
 	}
 	if deleted {
 		t.Fatal("expected missing profile to return false")
+	}
+}
+
+func TestListRecentReportsLimitsAndOrdersByNewest(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store, err := Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	observation := &Observation{Kind: "client_request"}
+	if err := store.CreateObservation(ctx, observation); err != nil {
+		t.Fatalf("create observation: %v", err)
+	}
+
+	base := time.Date(2026, 6, 12, 12, 0, 0, 0, time.UTC)
+	for i := 0; i < 55; i++ {
+		report := &Report{
+			ObservationID: observation.ID,
+			Similarity:    i,
+			Data:          json.RawMessage(`{"observation_id":"obs","ranked_matches":[],"issues":[]}`),
+			CreatedAt:     base.Add(time.Duration(i) * time.Minute),
+		}
+		if err := store.CreateReport(ctx, report); err != nil {
+			t.Fatalf("create report %d: %v", i, err)
+		}
+	}
+
+	reports, err := store.ListRecentReports(ctx, 100)
+	if err != nil {
+		t.Fatalf("list recent reports: %v", err)
+	}
+	if len(reports) != 50 {
+		t.Fatalf("reports length = %d, want 50", len(reports))
+	}
+	if reports[0].Similarity != 54 {
+		t.Fatalf("first similarity = %d, want 54", reports[0].Similarity)
+	}
+	if reports[len(reports)-1].Similarity != 5 {
+		t.Fatalf("last similarity = %d, want 5", reports[len(reports)-1].Similarity)
 	}
 }
