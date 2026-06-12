@@ -6,11 +6,14 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+
+	"fingerprint-lab/internal/fingerprint"
 )
 
 type ObservationData struct {
-	HTTP map[string]any `json:"http"`
-	TLS  map[string]any `json:"tls"`
+	HTTP      map[string]any `json:"http"`
+	TLS       map[string]any `json:"tls"`
+	ClientHello map[string]any `json:"clienthello,omitempty"` // Optional: captured from TLS handshake
 }
 
 func CaptureRequest(r *http.Request) (json.RawMessage, error) {
@@ -19,7 +22,39 @@ func CaptureRequest(r *http.Request) (json.RawMessage, error) {
 		TLS:  captureTLS(r.TLS),
 	}
 
+	// Try to retrieve ClientHello data that was captured during TLS handshake
+	if r.TLS != nil {
+		if clientHello := GetClientHello(r.RemoteAddr); clientHello != nil {
+			data.ClientHello = captureClientHello(clientHello.ClientHelloInfo)
+		}
+	}
+
 	return json.Marshal(data)
+}
+
+// captureClientHello extracts all available data from the ClientHello.
+// This data comes from the TLS handshake before the HTTP layer processes the request.
+func captureClientHello(hello *tls.ClientHelloInfo) map[string]any {
+	if hello == nil {
+		return nil
+	}
+
+	// Generate JA3 fingerprint
+	ja3Str := fingerprint.JA3String(hello)
+	ja3Hash := fingerprint.JA3Hash(ja3Str)
+
+	return map[string]any{
+		"server_name":       hello.ServerName,
+		"offered_ciphers":   hello.CipherSuites,
+		"supported_curves":  hello.SupportedCurves,
+		"supported_points":  hello.SupportedPoints,
+		"signature_schemes": hello.SignatureSchemes,
+		"supported_versions": hello.SupportedVersions,
+		"extensions":        hello.Extensions,
+		"supported_protos":  hello.SupportedProtos,
+		"ja3_string":        ja3Str,
+		"ja3_hash":          ja3Hash,
+	}
 }
 
 func captureHTTP(r *http.Request) map[string]any {

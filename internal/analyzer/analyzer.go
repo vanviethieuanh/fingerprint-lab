@@ -15,9 +15,10 @@ type ProfileObservation struct {
 }
 
 type observationData struct {
-	HTTP    httpData       `json:"http"`
-	TLS     map[string]any `json:"tls"`
-	Browser map[string]any `json:"browser"`
+	HTTP        httpData            `json:"http"`
+	TLS         map[string]any      `json:"tls"`
+	Browser     map[string]any      `json:"browser"`
+	ClientHello map[string]any      `json:"clienthello,omitempty"`
 }
 
 type httpData struct {
@@ -170,6 +171,10 @@ func compare(client, profile observationData) ([]report.Issue, int) {
 		compareTLSString(&issues, &penalty, client.TLS, profile.TLS, "cipher_suite", "medium", 8)
 		compareTLSBool(&issues, &penalty, client.TLS, profile.TLS, "did_resume", "low", 2)
 	}
+	
+	// Compare ClientHello data (JA3 fingerprint) if available
+	compareClientHello(&issues, &penalty, client.ClientHello, profile.ClientHello)
+	
 	addTLSAvailabilityIssues(&issues, client.TLS, profile.TLS)
 
 	return issues, penalty
@@ -275,12 +280,7 @@ func compareTLSBool(issues *[]report.Issue, penalty *int, client, profile map[st
 
 func addTLSAvailabilityIssues(issues *[]report.Issue, client, profile map[string]any) {
 	if boolValue(client, "present") || boolValue(profile, "present") {
-		*issues = append(*issues, report.Issue{
-			Category: "tls",
-			Severity: "info",
-			Field:    "ja3",
-			Message:  "JA3 is unavailable in the current collector because standard Go net/http does not expose the raw ClientHello after handshake.",
-		})
+		// JA3 is now available via ClientHello capture, so we don't warn about it anymore
 	}
 
 	if stringValue(client, "negotiated_protocol") == "h2" || stringValue(profile, "negotiated_protocol") == "h2" {
@@ -290,6 +290,62 @@ func addTLSAvailabilityIssues(issues *[]report.Issue, client, profile map[string
 			Field:    "settings",
 			Message:  "HTTP/2 SETTINGS are unavailable in the current collector and require a lower-level HTTP/2 capture path.",
 		})
+	}
+}
+
+func compareClientHello(issues *[]report.Issue, penalty *int, client, profile map[string]any) {
+	// If both client and profile have ClientHello data, compare JA3 fingerprints
+	if client == nil || profile == nil {
+		// One of them doesn't have ClientHello data
+		if client != nil && profile == nil {
+			*issues = append(*issues, report.Issue{
+				Category: "tls",
+				Severity: "info",
+				Field:    "ja3",
+				Message:  "Browser profile does not have JA3 fingerprint data (captured before JA3 implementation).",
+			})
+		}
+		return
+	}
+
+	clientJA3 := stringValue(client, "ja3_hash")
+	profileJA3 := stringValue(profile, "ja3_hash")
+
+	if clientJA3 == "" && profileJA3 == "" {
+		// Neither has JA3 data, skip
+		return
+	}
+
+	if clientJA3 == "" || profileJA3 == "" {
+		// One has JA3 data but not the other
+		if clientJA3 == "" {
+			*issues = append(*issues, report.Issue{
+				Category: "tls",
+				Severity: "high",
+				Field:    "ja3",
+				Expected: profileJA3,
+				Actual:   "(unavailable)",
+				Message:  "Client request does not include JA3 fingerprint (no TLS connection detected).",
+			})
+			*penalty += 25
+		}
+		return
+	}
+
+	// Both have JA3 data, compare them
+	if clientJA3 != profileJA3 {
+		clientJA3Str := stringValue(client, "ja3_string")
+		profileJA3Str := stringValue(profile, "ja3_string")
+
+		*issues = append(*issues, report.Issue{
+			Category: "tls",
+			Severity: "high",
+			Field:    "ja3",
+			Expected: profileJA3Str,
+			Actual:   clientJA3Str,
+			Message:  "JA3 fingerprint differs from the closest browser profile.",
+		})
+		*penalty += 25
 	}
 }
 

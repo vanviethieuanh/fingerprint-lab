@@ -45,6 +45,23 @@ type Report struct {
 	CreatedAt     time.Time       `json:"created_at"`
 }
 
+type ClientHelloData struct {
+	ID                  string          `json:"id"`
+	ObservationID       string          `json:"observation_id"`
+	OfferedCiphers      json.RawMessage `json:"offered_ciphers"`      // []uint16
+	SupportedCurves     json.RawMessage `json:"supported_curves"`     // []uint16
+	SupportedPoints     json.RawMessage `json:"supported_points"`     // []uint8
+	SignatureSchemes    json.RawMessage `json:"signature_schemes"`    // []uint16
+	SupportedVersions   json.RawMessage `json:"supported_versions"`   // []uint16
+	Extensions          json.RawMessage `json:"extensions"`           // []uint16
+	SupportedProtos     json.RawMessage `json:"supported_protos"`     // []string
+	ServerName          string          `json:"server_name"`
+	ClientHelloVersion  uint16          `json:"client_hello_version"` // Version in ClientHello
+	JA3String           string          `json:"ja3_string"`           // Pre-hash string
+	JA3Hash             string          `json:"ja3_hash"`             // MD5 hash
+	CapturedAt          time.Time       `json:"captured_at"`
+}
+
 func Open(ctx context.Context, path string) (*Store, error) {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -322,6 +339,62 @@ limit ?
 	return reports, rows.Err()
 }
 
+func (s *Store) CreateClientHello(ctx context.Context, ch *ClientHelloData) error {
+	if ch == nil {
+		return errors.New("clienthello data is nil")
+	}
+	if ch.ObservationID == "" {
+		return errors.New("clienthello observation_id is required")
+	}
+	if ch.ID == "" {
+		ch.ID = newID("ch")
+	}
+	if ch.CapturedAt.IsZero() {
+		ch.CapturedAt = time.Now().UTC()
+	}
+
+	_, err := s.db.ExecContext(ctx, `
+insert into clienthello_data (
+	id, observation_id, offered_ciphers, supported_curves, supported_points,
+	signature_schemes, supported_versions, extensions, supported_protos,
+	server_name, client_hello_version, ja3_string, ja3_hash, captured_at
+) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+`, ch.ID, ch.ObservationID, ch.OfferedCiphers, ch.SupportedCurves, ch.SupportedPoints,
+		ch.SignatureSchemes, ch.SupportedVersions, ch.Extensions, ch.SupportedProtos,
+		ch.ServerName, ch.ClientHelloVersion, ch.JA3String, ch.JA3Hash, formatTime(ch.CapturedAt))
+	return err
+}
+
+func (s *Store) GetClientHelloByObservation(ctx context.Context, obsID string) (*ClientHelloData, error) {
+	row := s.db.QueryRowContext(ctx, `
+select id, observation_id, offered_ciphers, supported_curves, supported_points,
+	signature_schemes, supported_versions, extensions, supported_protos,
+	server_name, client_hello_version, ja3_string, ja3_hash, captured_at
+from clienthello_data
+where observation_id = ?
+`, obsID)
+
+	var ch ClientHelloData
+	var capturedAt string
+	if err := row.Scan(&ch.ID, &ch.ObservationID, &ch.OfferedCiphers, &ch.SupportedCurves,
+		&ch.SupportedPoints, &ch.SignatureSchemes, &ch.SupportedVersions, &ch.Extensions,
+		&ch.SupportedProtos, &ch.ServerName, &ch.ClientHelloVersion, &ch.JA3String,
+		&ch.JA3Hash, &capturedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil // Not found, return nil (not an error)
+		}
+		return nil, err
+	}
+
+	parsed, err := parseTime(capturedAt)
+	if err != nil {
+		return nil, err
+	}
+	ch.CapturedAt = parsed
+
+	return &ch, nil
+}
+
 func (s *Store) init(ctx context.Context) error {
 	statements := []string{
 		`pragma foreign_keys = on`,
@@ -350,9 +423,27 @@ func (s *Store) init(ctx context.Context) error {
 	report_json text not null check (json_valid(report_json)),
 	created_at text not null
 )`,
+		`create table if not exists clienthello_data (
+	id text primary key,
+	observation_id text not null unique references observations(id) on delete cascade,
+	offered_ciphers text not null default '[]' check (json_valid(offered_ciphers)),
+	supported_curves text not null default '[]' check (json_valid(supported_curves)),
+	supported_points text not null default '[]' check (json_valid(supported_points)),
+	signature_schemes text not null default '[]' check (json_valid(signature_schemes)),
+	supported_versions text not null default '[]' check (json_valid(supported_versions)),
+	extensions text not null default '[]' check (json_valid(extensions)),
+	supported_protos text not null default '[]' check (json_valid(supported_protos)),
+	server_name text not null default '',
+	client_hello_version integer not null default 0,
+	ja3_string text not null default '',
+	ja3_hash text not null default '',
+	captured_at text not null
+)`,
 		`create index if not exists observations_kind_observed_at_idx on observations(kind, observed_at desc)`,
 		`create index if not exists profiles_created_at_idx on profiles(created_at desc)`,
 		`create index if not exists reports_observation_id_idx on reports(observation_id)`,
+		`create index if not exists clienthello_observation_id_idx on clienthello_data(observation_id)`,
+		`create index if not exists clienthello_ja3_hash_idx on clienthello_data(ja3_hash)`,
 	}
 
 	for _, statement := range statements {

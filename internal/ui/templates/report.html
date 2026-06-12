@@ -31,6 +31,47 @@
     </header>
 
     <section class="rounded-3xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
+      <h2 class="text-xl font-semibold text-white">TLS Details</h2>
+      {{if .ClientHello}}
+        <div class="mt-5 grid gap-4">
+          <div class="rounded-2xl border border-slate-800 bg-slate-950/70 p-4">
+            <h3 class="font-semibold text-cyan-200">JA3 Fingerprint</h3>
+            <div class="mt-2 space-y-2">
+              <div>
+                <p class="text-xs uppercase tracking-[0.28em] text-slate-400">Hash</p>
+                <code class="rounded bg-slate-800 px-2.5 py-1 text-xs text-cyan-200 font-mono">{{.ClientHello.JA3Hash}}</code>
+              </div>
+              <div>
+                <p class="text-xs uppercase tracking-[0.28em] text-slate-400">Pre-Hash String</p>
+                <code class="rounded bg-slate-800 px-2.5 py-1 text-xs text-slate-300 font-mono break-all">{{.ClientHello.JA3String}}</code>
+              </div>
+            </div>
+          </div>
+
+          <div class="rounded-2xl border border-slate-800 bg-slate-950/70 p-4">
+            <h3 class="font-semibold text-cyan-200">ClientHello Components</h3>
+            <div class="mt-3 space-y-3 text-sm">
+              <div>
+                <p class="text-xs uppercase tracking-[0.28em] text-slate-400">Server Name (SNI)</p>
+                <p class="mt-1 text-slate-300">{{if .ClientHello.ServerName}}{{.ClientHello.ServerName}}{{else}}<span class="text-slate-500">Not provided</span>{{end}}</p>
+              </div>
+              <div>
+                <p class="text-xs uppercase tracking-[0.28em] text-slate-400">TLS Version</p>
+                <p class="mt-1 text-slate-300">{{.ClientHello.ClientHelloVersion}}</p>
+              </div>
+              <div>
+                <p class="text-xs uppercase tracking-[0.28em] text-slate-400">Captured At</p>
+                <p class="mt-1 text-slate-300">{{.ClientHello.CapturedAt.Format "2006-01-02 15:04:05 MST"}}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      {{else}}
+        <p class="mt-5 rounded-2xl border border-dashed border-slate-700 p-6 text-sm text-slate-400">No TLS ClientHello data available for this observation.</p>
+      {{end}}
+    </section>
+
+    <section class="rounded-3xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
       <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <h2 class="text-xl font-semibold text-white">Issues</h2>
         <button id="copy-json" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm font-medium text-cyan-200 transition hover:bg-slate-800" type="button">Copy JSON</button>

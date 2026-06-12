@@ -126,7 +126,9 @@ func TestAnalyzeReportsTLSDifferencesAndLimits(t *testing.T) {
 	for _, issue := range report.Issues {
 		fields[issue.Category+"."+issue.Field] = true
 	}
-	for _, field := range []string{"tls.version", "tls.negotiated_protocol", "tls.cipher_suite", "tls.did_resume", "tls.ja3", "http2.settings"} {
+	// Note: tls.ja3 is only reported if ClientHello data is available
+	// Since these test observations don't have ClientHello data, we don't expect tls.ja3
+	for _, field := range []string{"tls.version", "tls.negotiated_protocol", "tls.cipher_suite", "tls.did_resume", "http2.settings"} {
 		if !fields[field] {
 			t.Fatalf("expected issue field %q in %+v", field, report.Issues)
 		}

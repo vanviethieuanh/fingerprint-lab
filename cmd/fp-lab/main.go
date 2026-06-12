@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"fingerprint-lab/internal/collector"
 	"fingerprint-lab/internal/server"
 	"fingerprint-lab/internal/storage"
 	"fingerprint-lab/internal/tlscert"
@@ -70,15 +72,42 @@ func runServe(args []string) error {
 		if err := tlscert.EnsureSelfSigned(*certPath, *keyPath); err != nil {
 			return fmt.Errorf("ensure HTTPS certificate: %w", err)
 		}
-		servers = append(servers, &http.Server{
+
+		// Create TLS config with GetCertificate callback to capture ClientHello
+		tlsConfig := &tls.Config{
+			GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+				// Capture ClientHello data for later use in request handling
+				collector.CaptureClientHello(hello)
+				// Load and return the certificate for this request
+				cert, err := tls.LoadX509KeyPair(*certPath, *keyPath)
+				if err != nil {
+					slog.Error("load certificate", "error", err)
+					return nil, err
+				}
+				return &cert, nil
+			},
+		}
+
+		httpsServer := &http.Server{
 			Addr:              *httpsAddr,
 			Handler:           handler,
 			ReadHeaderTimeout: 5 * time.Second,
-		})
+			TLSConfig:         tlsConfig,
+		}
+		servers = append(servers, httpsServer)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// Start background goroutine to cleanup expired ClientHello captures
+	go func() {
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		for range ticker.C {
+			collector.CleanupExpiredCaptures(collector.DefaultTTL)
+		}
+	}()
 
 	errc := make(chan error, len(servers))
 	go func() {

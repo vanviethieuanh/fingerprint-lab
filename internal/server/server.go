@@ -14,6 +14,7 @@ import (
 
 	"fingerprint-lab/internal/analyzer"
 	"fingerprint-lab/internal/collector"
+	"fingerprint-lab/internal/fingerprint"
 	"fingerprint-lab/internal/report"
 	"fingerprint-lab/internal/storage"
 	"fingerprint-lab/internal/ui"
@@ -40,13 +41,14 @@ type dashboardReport struct {
 }
 
 type reportView struct {
-	ID            string
-	ObservationID string
-	ClientLabel   string
-	Similarity    int
-	CreatedAt     time.Time
-	Report        report.Report
-	RawJSON       string
+	ID             string
+	ObservationID  string
+	ClientLabel    string
+	Similarity     int
+	CreatedAt      time.Time
+	Report         report.Report
+	RawJSON        string
+	ClientHello    *storage.ClientHelloData
 }
 
 type templateSet struct {
@@ -198,6 +200,17 @@ func (s *Server) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
 			"error":  "failed to store observation",
 		})
 		return
+	}
+
+	// Store ClientHello data if available
+	if clientHello := collector.GetClientHello(r.RemoteAddr); clientHello != nil {
+		clientHelloData := fingerprint.ToClientHelloData(clientHello.ClientHelloInfo, observation.ID)
+		if clientHelloData != nil {
+			if err := s.store.CreateClientHello(ctx, clientHelloData); err != nil {
+				slog.Warn("failed to store client hello", "error", err)
+				// Don't fail the request; ClientHello storage is not critical
+			}
+		}
 	}
 
 	profile := &storage.Profile{
@@ -430,6 +443,14 @@ func (s *Server) handleReportView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Fetch ClientHello data if available
+	var clientHello *storage.ClientHelloData
+	clientHello, err = s.store.GetClientHelloByObservation(ctx, storedReport.ObservationID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		slog.Warn("get client hello for report", "report_id", id, "error", err)
+		// Don't fail; ClientHello is optional
+	}
+
 	prettyJSON, err := prettyJSON(storedReport.Data)
 	if err != nil {
 		slog.Error("format report JSON", "report_id", id, "error", err)
@@ -445,6 +466,7 @@ func (s *Server) handleReportView(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:     storedReport.CreatedAt,
 		Report:        reportData,
 		RawJSON:       prettyJSON,
+		ClientHello:   clientHello,
 	}
 	if reportData.BestMatch != nil {
 		view.Similarity = reportData.BestMatch.Similarity
@@ -517,6 +539,17 @@ func (s *Server) handleGate(w http.ResponseWriter, r *http.Request) {
 			"error":  "failed to store observation",
 		})
 		return
+	}
+
+	// Store ClientHello data if available
+	if clientHello := collector.GetClientHello(r.RemoteAddr); clientHello != nil {
+		clientHelloData := fingerprint.ToClientHelloData(clientHello.ClientHelloInfo, observation.ID)
+		if clientHelloData != nil {
+			if err := s.store.CreateClientHello(ctx, clientHelloData); err != nil {
+				slog.Warn("failed to store client hello", "error", err)
+				// Don't fail the request; ClientHello storage is not critical
+			}
+		}
 	}
 
 	profileObservations, err := s.profileObservations(ctx)
