@@ -89,9 +89,9 @@
                 <div>
                   <div class="flex flex-wrap items-center gap-2">
                     {{if .BestMatchLabel}}
-                      <h3 class="font-semibold text-white">{{.BestMatchLabel}}</h3>
+                      <h3 class="font-semibold text-white">{{.ClientLabel}} - {{.BestMatchLabel}}</h3>
                     {{else}}
-                      <h3 class="font-semibold text-white">No profile match</h3>
+                      <h3 class="font-semibold text-white">{{.ClientLabel}} - No profile match</h3>
                     {{end}}
                     <span class="rounded-full bg-slate-800 px-2.5 py-1 text-xs text-slate-300">{{.Similarity}}% similarity</span>
                     <span class="rounded-full bg-slate-800 px-2.5 py-1 text-xs text-slate-300">{{.IssueCount}} issues</span>

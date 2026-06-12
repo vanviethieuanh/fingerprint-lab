@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"fingerprint-lab/internal/storage"
@@ -343,6 +344,54 @@ func TestGetReportNotFound(t *testing.T) {
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+}
+
+func TestHomeReportTitleIncludesClientAndBrowser(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	observation := &storage.Observation{
+		Kind:      "client_request",
+		UserAgent: "python-requests/2.32",
+	}
+	if err := store.CreateObservation(ctx, observation); err != nil {
+		t.Fatalf("create observation: %v", err)
+	}
+	profileObservation := &storage.Observation{Kind: "browser_profile"}
+	if err := store.CreateObservation(ctx, profileObservation); err != nil {
+		t.Fatalf("create profile observation: %v", err)
+	}
+	profile := &storage.Profile{ID: "profile_chrome", ObservationID: profileObservation.ID, BrowserName: "Chrome"}
+	if err := store.CreateProfile(ctx, profile); err != nil {
+		t.Fatalf("create profile: %v", err)
+	}
+	reportData := `{"observation_id":"` + observation.ID + `","best_match":{"profile_id":"profile_chrome","label":"Chrome 137","similarity":82},"ranked_matches":[],"issues":[]}`
+	if err := store.CreateReport(ctx, &storage.Report{
+		ObservationID: observation.ID,
+		BestProfileID: "profile_chrome",
+		Similarity:    82,
+		Data:          json.RawMessage(reportData),
+	}); err != nil {
+		t.Fatalf("create report: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+
+	New(store).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "python-requests/2.32 - Chrome 137") {
+		t.Fatalf("home page does not contain report title: %s", rec.Body.String())
 	}
 }
 

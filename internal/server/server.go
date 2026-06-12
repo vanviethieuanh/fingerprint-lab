@@ -27,6 +27,7 @@ type Server struct {
 type dashboardReport struct {
 	ID             string
 	ObservationID  string
+	ClientLabel    string
 	Similarity     int
 	BestMatchLabel string
 	IssueCount     int
@@ -278,10 +279,15 @@ func (s *Server) listDashboardReports(ctx context.Context) ([]dashboardReport, e
 		if err := json.Unmarshal(storedReport.Data, &reportData); err != nil {
 			return nil, err
 		}
+		observation, err := s.store.GetObservation(ctx, storedReport.ObservationID)
+		if err != nil {
+			return nil, err
+		}
 
 		summary := dashboardReport{
 			ID:            storedReport.ID,
 			ObservationID: storedReport.ObservationID,
+			ClientLabel:   clientLabel(*observation),
 			Similarity:    storedReport.Similarity,
 			IssueCount:    len(reportData.Issues),
 			CreatedAt:     storedReport.CreatedAt,
@@ -573,4 +579,48 @@ func firstString(values ...string) string {
 		}
 	}
 	return ""
+}
+
+func clientLabel(observation storage.Observation) string {
+	userAgent := strings.TrimSpace(observation.UserAgent)
+	if userAgent == "" {
+		return "Unknown client"
+	}
+
+	lower := strings.ToLower(userAgent)
+	switch {
+	case strings.Contains(lower, "python-requests"):
+		return versionToken(userAgent, "python-requests/")
+	case strings.Contains(lower, "scrapy"):
+		return versionToken(userAgent, "Scrapy/")
+	case strings.Contains(lower, "curl/"):
+		return versionToken(userAgent, "curl/")
+	case strings.Contains(lower, "wget/"):
+		return versionToken(userAgent, "Wget/")
+	case strings.Contains(lower, "go-http-client"):
+		return "Go HTTP client"
+	case strings.Contains(lower, "chrome/"):
+		return "Chrome client"
+	case strings.Contains(lower, "firefox/"):
+		return "Firefox client"
+	case strings.Contains(lower, "safari/"):
+		return "Safari client"
+	default:
+		if len(userAgent) > 40 {
+			return userAgent[:40] + "..."
+		}
+		return userAgent
+	}
+}
+
+func versionToken(userAgent, marker string) string {
+	index := strings.Index(strings.ToLower(userAgent), strings.ToLower(marker))
+	if index < 0 {
+		return strings.TrimSuffix(marker, "/")
+	}
+	value := userAgent[index:]
+	if end := strings.IndexAny(value, " ;)"); end >= 0 {
+		value = value[:end]
+	}
+	return value
 }
