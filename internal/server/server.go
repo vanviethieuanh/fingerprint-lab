@@ -3,9 +3,11 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"time"
 
+	"fingerprint-lab/internal/collector"
 	"fingerprint-lab/internal/storage"
 )
 
@@ -69,12 +71,51 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGate(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"status": "error",
+			"error":  "storage is not configured",
+		})
+		return
+	}
+
+	data, err := collector.CaptureRequest(r)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{
+			"status": "error",
+			"error":  err.Error(),
+		})
+		return
+	}
+
+	observation := &storage.Observation{
+		Kind:       "client_request",
+		Label:      "Gate request",
+		UserAgent:  r.UserAgent(),
+		RemoteAddr: r.RemoteAddr,
+		Data:       data,
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+
+	if err := s.store.CreateObservation(ctx, observation); err != nil {
+		slog.Error("store gate observation", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]any{
+			"status": "error",
+			"error":  "failed to store observation",
+		})
+		return
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
-		"status":  "not_implemented",
-		"message": "gate capture will be added in a later phase",
-		"request": map[string]any{
-			"method": r.Method,
-			"path":   r.URL.Path,
+		"status":         "captured",
+		"observation_id": observation.ID,
+		"kind":           observation.Kind,
+		"data":           json.RawMessage(data),
+		"analysis": map[string]any{
+			"status":  "not_implemented",
+			"message": "analysis will be added in a later phase",
 		},
 	})
 }
