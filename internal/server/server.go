@@ -1,19 +1,28 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"time"
+
+	"fingerprint-lab/internal/storage"
 )
 
-func New() http.Handler {
+type Server struct {
+	store *storage.Store
+}
+
+func New(store *storage.Store) http.Handler {
+	server := &Server{store: store}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", handleHome)
-	mux.HandleFunc("GET /healthz", handleHealthz)
-	mux.HandleFunc("/gate", handleGate)
+	mux.HandleFunc("GET /{$}", server.handleHome)
+	mux.HandleFunc("GET /healthz", server.handleHealthz)
+	mux.HandleFunc("/gate", server.handleGate)
 	return mux
 }
 
-func handleHome(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(`<!doctype html>
@@ -34,13 +43,32 @@ func handleHome(w http.ResponseWriter, r *http.Request) {
 `))
 }
 
-func handleHealthz(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"status": "unhealthy",
+			"error":  "storage is not configured",
+		})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+
+	if err := s.store.Ping(ctx); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"status": "unhealthy",
+			"error":  err.Error(),
+		})
+		return
+	}
+
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte("ok\n"))
 }
 
-func handleGate(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleGate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":  "not_implemented",
 		"message": "gate capture will be added in a later phase",

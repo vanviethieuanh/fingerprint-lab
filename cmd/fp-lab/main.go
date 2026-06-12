@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"fingerprint-lab/internal/server"
+	"fingerprint-lab/internal/storage"
 )
 
 func main() {
@@ -42,13 +43,20 @@ func runServe(args []string) error {
 	flags.SetOutput(os.Stderr)
 
 	addr := flags.String("addr", "localhost:8080", "address to bind")
+	dbPath := flags.String("db", "./fingerprint-lab.db", "SQLite database path")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 
+	store, err := storage.Open(context.Background(), *dbPath)
+	if err != nil {
+		return fmt.Errorf("open database: %w", err)
+	}
+	defer store.Close()
+
 	httpServer := &http.Server{
 		Addr:              *addr,
-		Handler:           server.New(),
+		Handler:           server.New(store),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
@@ -57,7 +65,7 @@ func runServe(args []string) error {
 
 	errc := make(chan error, 1)
 	go func() {
-		slog.Info("fingerprint lab server started", "addr", *addr, "url", "http://"+*addr)
+		slog.Info("fingerprint lab server started", "addr", *addr, "url", "http://"+*addr, "db", *dbPath)
 		err := httpServer.ListenAndServe()
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errc <- err
@@ -82,7 +90,7 @@ func usageError() error {
 
 func usage() string {
 	return `Usage:
-  fp-lab serve [--addr localhost:8080]
+  fp-lab serve [--addr localhost:8080] [--db ./fingerprint-lab.db]
 
 Commands:
   serve    Start the local Fingerprint Lab server`
