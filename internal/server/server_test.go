@@ -202,6 +202,40 @@ func TestCreateProfileRejectsInvalidJSON(t *testing.T) {
 	}
 }
 
+func TestHomeProfileShowsCaptureScheme(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	observation := &storage.Observation{
+		Kind: "browser_profile",
+		Data: json.RawMessage(`{"http":{},"tls":{"present":true}}`),
+	}
+	if err := store.CreateObservation(ctx, observation); err != nil {
+		t.Fatalf("create observation: %v", err)
+	}
+	if err := store.CreateProfile(ctx, &storage.Profile{ObservationID: observation.ID, BrowserName: "Chrome"}); err != nil {
+		t.Fatalf("create profile: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+
+	New(store).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "HTTPS capture") {
+		t.Fatalf("home page does not contain HTTPS capture badge: %s", rec.Body.String())
+	}
+}
+
 func TestGateCapturesObservation(t *testing.T) {
 	t.Parallel()
 
@@ -392,6 +426,58 @@ func TestHomeReportTitleIncludesClientAndBrowser(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "python-requests/2.32 - Chrome 137") {
 		t.Fatalf("home page does not contain report title: %s", rec.Body.String())
+	}
+}
+
+func TestReportView(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	observation := &storage.Observation{
+		Kind:      "client_request",
+		UserAgent: "curl/8.7.1",
+	}
+	if err := store.CreateObservation(ctx, observation); err != nil {
+		t.Fatalf("create observation: %v", err)
+	}
+	profileObservation := &storage.Observation{Kind: "browser_profile"}
+	if err := store.CreateObservation(ctx, profileObservation); err != nil {
+		t.Fatalf("create profile observation: %v", err)
+	}
+	profile := &storage.Profile{ID: "profile_chrome", ObservationID: profileObservation.ID, BrowserName: "Chrome"}
+	if err := store.CreateProfile(ctx, profile); err != nil {
+		t.Fatalf("create profile: %v", err)
+	}
+	reportData := `{"observation_id":"` + observation.ID + `","best_match":{"profile_id":"profile_chrome","label":"Chrome 137","similarity":82},"ranked_matches":[],"issues":[{"category":"http","severity":"medium","field":"user_agent","message":"User-Agent differs."}]}`
+	report := &storage.Report{
+		ObservationID: observation.ID,
+		BestProfileID: "profile_chrome",
+		Similarity:    82,
+		Data:          json.RawMessage(reportData),
+	}
+	if err := store.CreateReport(ctx, report); err != nil {
+		t.Fatalf("create report: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/reports/"+report.ID, nil)
+	rec := httptest.NewRecorder()
+
+	New(store).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	for _, expected := range []string{"curl/8.7.1 - Chrome 137", "82%", "User-Agent differs.", "Raw JSON"} {
+		if !strings.Contains(body, expected) {
+			t.Fatalf("report page missing %q: %s", expected, body)
+		}
 	}
 }
 

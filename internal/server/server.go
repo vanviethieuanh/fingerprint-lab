@@ -24,6 +24,11 @@ type Server struct {
 	templates *templateSet
 }
 
+type dashboardProfile struct {
+	storage.Profile
+	CaptureScheme string
+}
+
 type dashboardReport struct {
 	ID             string
 	ObservationID  string
@@ -32,6 +37,16 @@ type dashboardReport struct {
 	BestMatchLabel string
 	IssueCount     int
 	CreatedAt      time.Time
+}
+
+type reportView struct {
+	ID            string
+	ObservationID string
+	ClientLabel   string
+	Similarity    int
+	CreatedAt     time.Time
+	Report        report.Report
+	RawJSON       string
 }
 
 type templateSet struct {
@@ -63,6 +78,7 @@ func New(store *storage.Store) http.Handler {
 	mux.HandleFunc("GET /api/profiles", server.handleListProfiles)
 	mux.HandleFunc("POST /api/profiles", server.handleCreateProfile)
 	mux.HandleFunc("DELETE /api/profiles/{id}", server.handleDeleteProfile)
+	mux.HandleFunc("GET /reports/{id}", server.handleReportView)
 	mux.HandleFunc("GET /api/reports/{id}", server.handleGetReport)
 	mux.HandleFunc("GET /healthz", server.handleHealthz)
 	mux.HandleFunc("/gate", server.handleGate)
@@ -70,7 +86,7 @@ func New(store *storage.Store) http.Handler {
 }
 
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
-	profiles, err := s.listProfiles(r.Context())
+	profiles, err := s.listDashboardProfiles(r.Context())
 	if err != nil {
 		slog.Error("list profiles for home", "error", err)
 	}
@@ -260,6 +276,30 @@ func (s *Server) listProfiles(ctx context.Context) ([]storage.Profile, error) {
 	return s.store.ListProfiles(ctx)
 }
 
+func (s *Server) listDashboardProfiles(ctx context.Context) ([]dashboardProfile, error) {
+	profiles, err := s.listProfiles(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+
+	dashboardProfiles := make([]dashboardProfile, 0, len(profiles))
+	for _, profile := range profiles {
+		observation, err := s.store.GetObservation(ctx, profile.ObservationID)
+		if err != nil {
+			return nil, err
+		}
+		dashboardProfiles = append(dashboardProfiles, dashboardProfile{
+			Profile:       profile,
+			CaptureScheme: captureScheme(observation.Data),
+		})
+	}
+
+	return dashboardProfiles, nil
+}
+
 func (s *Server) listDashboardReports(ctx context.Context) ([]dashboardReport, error) {
 	if s.store == nil {
 		return nil, nil
@@ -348,6 +388,72 @@ func (s *Server) handleGetReport(w http.ResponseWriter, r *http.Request) {
 		"created_at":      storedReport.CreatedAt,
 		"report":          json.RawMessage(storedReport.Data),
 	})
+}
+
+func (s *Server) handleReportView(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		http.Error(w, "storage is not configured", http.StatusServiceUnavailable)
+		return
+	}
+
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		http.Error(w, "report id is required", http.StatusBadRequest)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+
+	storedReport, err := s.store.GetReport(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		slog.Error("get report view", "report_id", id, "error", err)
+		http.Error(w, "failed to get report", http.StatusInternalServerError)
+		return
+	}
+
+	var reportData report.Report
+	if err := json.Unmarshal(storedReport.Data, &reportData); err != nil {
+		slog.Error("parse report view", "report_id", id, "error", err)
+		http.Error(w, "failed to parse report", http.StatusInternalServerError)
+		return
+	}
+
+	observation, err := s.store.GetObservation(ctx, storedReport.ObservationID)
+	if err != nil {
+		slog.Error("get report observation", "report_id", id, "error", err)
+		http.Error(w, "failed to get report observation", http.StatusInternalServerError)
+		return
+	}
+
+	prettyJSON, err := prettyJSON(storedReport.Data)
+	if err != nil {
+		slog.Error("format report JSON", "report_id", id, "error", err)
+		http.Error(w, "failed to format report", http.StatusInternalServerError)
+		return
+	}
+
+	view := reportView{
+		ID:            storedReport.ID,
+		ObservationID: storedReport.ObservationID,
+		ClientLabel:   clientLabel(*observation),
+		Similarity:    storedReport.Similarity,
+		CreatedAt:     storedReport.CreatedAt,
+		Report:        reportData,
+		RawJSON:       prettyJSON,
+	}
+	if reportData.BestMatch != nil {
+		view.Similarity = reportData.BestMatch.Similarity
+	}
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := s.templates.Execute(w, "report", view); err != nil {
+		slog.Error("render report", "report_id", id, "error", err)
+	}
 }
 
 func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
@@ -518,6 +624,36 @@ func mergeBrowserData(requestData json.RawMessage, browser map[string]any, userA
 	}
 	data["browser"] = browser
 	return json.Marshal(data)
+}
+
+func captureScheme(data json.RawMessage) string {
+	var observation struct {
+		TLS map[string]any `json:"tls"`
+	}
+	if err := json.Unmarshal(data, &observation); err != nil {
+		return "HTTP"
+	}
+	if mapBool(observation.TLS, "present") {
+		return "HTTPS"
+	}
+	return "HTTP"
+}
+
+func mapBool(values map[string]any, key string) bool {
+	value, ok := values[key].(bool)
+	return ok && value
+}
+
+func prettyJSON(data json.RawMessage) (string, error) {
+	var value any
+	if err := json.Unmarshal(data, &value); err != nil {
+		return "", err
+	}
+	formatted, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	return string(formatted), nil
 }
 
 func inferBrowser(userAgent string) (string, string) {

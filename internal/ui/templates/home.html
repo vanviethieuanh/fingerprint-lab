@@ -42,6 +42,11 @@
                   <div>
                     <div class="flex flex-wrap items-center gap-2">
                       <h3 class="font-semibold text-white">{{if .BrowserName}}{{.BrowserName}}{{else}}Unknown browser{{end}}{{if .BrowserVersion}} {{.BrowserVersion}}{{end}}</h3>
+                      {{if eq .CaptureScheme "HTTPS"}}
+                        <span class="rounded-full bg-emerald-950 px-2.5 py-1 text-xs font-medium text-emerald-200">HTTPS capture</span>
+                      {{else}}
+                        <span class="rounded-full bg-amber-950 px-2.5 py-1 text-xs font-medium text-amber-200">HTTP capture</span>
+                      {{end}}
                       {{if .Platform}}<span class="rounded-full bg-slate-800 px-2.5 py-1 text-xs text-slate-300">{{.Platform}}</span>{{end}}
                       <span class="rounded-full bg-slate-800 px-2.5 py-1 text-xs text-slate-300">{{localTime .CreatedAt}}</span>
                     </div>
@@ -88,11 +93,9 @@
               <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <div class="flex flex-wrap items-center gap-2">
-                    {{if .BestMatchLabel}}
-                      <h3 class="font-semibold text-white">{{.ClientLabel}} - {{.BestMatchLabel}}</h3>
-                    {{else}}
-                      <h3 class="font-semibold text-white">{{.ClientLabel}} - No profile match</h3>
-                    {{end}}
+                    <a class="font-semibold text-white transition hover:text-cyan-200" href="/reports/{{.ID}}">
+                      {{if .BestMatchLabel}}{{.ClientLabel}} - {{.BestMatchLabel}}{{else}}{{.ClientLabel}} - No profile match{{end}}
+                    </a>
                     <span class="rounded-full bg-slate-800 px-2.5 py-1 text-xs text-slate-300">{{.Similarity}}% similarity</span>
                     <span class="rounded-full bg-slate-800 px-2.5 py-1 text-xs text-slate-300">{{.IssueCount}} issues</span>
                     <span class="rounded-full bg-slate-800 px-2.5 py-1 text-xs text-slate-300">{{localTime .CreatedAt}}</span>
