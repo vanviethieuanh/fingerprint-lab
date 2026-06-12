@@ -30,9 +30,14 @@
       </div>
     </header>
 
-    <section class="grid gap-5 lg:grid-cols-[0.9fr_1.1fr]">
-      <div class="rounded-3xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
+    <section class="rounded-3xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
+      <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <h2 class="text-xl font-semibold text-white">Issues</h2>
+        <button id="copy-json" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm font-medium text-cyan-200 transition hover:bg-slate-800" type="button">Copy JSON</button>
+      </div>
+      <p id="copy-status" class="mt-3 text-sm text-slate-400"></p>
+
+      <div>
         {{if .Report.Issues}}
           <div class="mt-5 grid gap-3">
             {{range .Report.Issues}}
@@ -50,13 +55,21 @@
           <p class="mt-5 rounded-2xl border border-dashed border-slate-700 p-6 text-sm text-slate-400">No issues were reported for the best match.</p>
         {{end}}
       </div>
-
-      <div class="rounded-3xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
-        <h2 class="text-xl font-semibold text-white">Raw JSON</h2>
-        <pre class="mt-5 max-h-[42rem] overflow-auto rounded-2xl bg-black/40 p-4 text-xs leading-5 text-slate-300">{{.RawJSON}}</pre>
-      </div>
     </section>
   </main>
+  <script id="report-json" type="application/json">{{.RawJSON}}</script>
+  <script>
+    document.getElementById('copy-json').addEventListener('click', async () => {
+      const status = document.getElementById('copy-status');
+      const json = document.getElementById('report-json').textContent;
+      try {
+        await navigator.clipboard.writeText(json);
+        status.textContent = 'Copied report JSON.';
+      } catch (error) {
+        status.textContent = 'Copy failed. Select JSON from /api/reports/{{.ID}} instead.';
+      }
+    });
+  </script>
 </body>
 </html>
 {{end}}
