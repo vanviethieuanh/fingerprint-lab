@@ -43,6 +43,7 @@
                     <div class="flex flex-wrap items-center gap-2">
                       <h3 class="font-semibold text-white">{{if .BrowserName}}{{.BrowserName}}{{else}}Unknown browser{{end}}{{if .BrowserVersion}} {{.BrowserVersion}}{{end}}</h3>
                       {{if .Platform}}<span class="rounded-full bg-slate-800 px-2.5 py-1 text-xs text-slate-300">{{.Platform}}</span>{{end}}
+                      <span class="rounded-full bg-slate-800 px-2.5 py-1 text-xs text-slate-300">{{localTime .CreatedAt}}</span>
                     </div>
                     <p class="mt-2 text-xs text-slate-500">Profile ID: <code>{{.ID}}</code></p>
                   </div>
