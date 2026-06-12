@@ -100,3 +100,34 @@ func TestAnalyzeReportsHTTPClientDifferences(t *testing.T) {
 		}
 	}
 }
+
+func TestAnalyzeReportsTLSDifferencesAndLimits(t *testing.T) {
+	t.Parallel()
+
+	client := storage.Observation{
+		ID:   "obs_client",
+		Data: json.RawMessage(`{"http":{"protocol":"HTTP/2.0","user_agent":"Mozilla/5.0 Chrome/137.0.0.0 Safari/537.36","headers":{}},"tls":{"present":true,"version":"TLS 1.2","negotiated_protocol":"http/1.1","cipher_suite":"TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256","did_resume":true}}`),
+	}
+	profile := ProfileObservation{
+		Profile: storage.Profile{ID: "profile_chrome", BrowserName: "Chrome", BrowserVersion: "137"},
+		Observation: storage.Observation{
+			Label: "Chrome 137",
+			Data:  json.RawMessage(`{"http":{"protocol":"HTTP/2.0","user_agent":"Mozilla/5.0 Chrome/137.0.0.0 Safari/537.36","headers":{}},"tls":{"present":true,"version":"TLS 1.3","negotiated_protocol":"h2","cipher_suite":"TLS_AES_128_GCM_SHA256","did_resume":false}}`),
+		},
+	}
+
+	report, err := Analyze(client, []ProfileObservation{profile})
+	if err != nil {
+		t.Fatalf("analyze: %v", err)
+	}
+
+	fields := map[string]bool{}
+	for _, issue := range report.Issues {
+		fields[issue.Category+"."+issue.Field] = true
+	}
+	for _, field := range []string{"tls.version", "tls.negotiated_protocol", "tls.cipher_suite", "tls.did_resume", "tls.ja3", "http2.settings"} {
+		if !fields[field] {
+			t.Fatalf("expected issue field %q in %+v", field, report.Issues)
+		}
+	}
+}

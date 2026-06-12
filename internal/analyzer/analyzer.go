@@ -168,7 +168,9 @@ func compare(client, profile observationData) ([]report.Issue, int) {
 		compareTLSString(&issues, &penalty, client.TLS, profile.TLS, "version", "high", 15)
 		compareTLSString(&issues, &penalty, client.TLS, profile.TLS, "negotiated_protocol", "medium", 8)
 		compareTLSString(&issues, &penalty, client.TLS, profile.TLS, "cipher_suite", "medium", 8)
+		compareTLSBool(&issues, &penalty, client.TLS, profile.TLS, "did_resume", "low", 2)
 	}
+	addTLSAvailabilityIssues(&issues, client.TLS, profile.TLS)
 
 	return issues, penalty
 }
@@ -251,6 +253,44 @@ func compareTLSString(issues *[]report.Issue, penalty *int, client, profile map[
 		Message:  "TLS field differs from the closest browser profile.",
 	})
 	*penalty += weight
+}
+
+func compareTLSBool(issues *[]report.Issue, penalty *int, client, profile map[string]any, field, severity string, weight int) {
+	clientValue, clientOK := client[field].(bool)
+	profileValue, profileOK := profile[field].(bool)
+	if !clientOK || !profileOK || clientValue == profileValue {
+		return
+	}
+
+	*issues = append(*issues, report.Issue{
+		Category: "tls",
+		Severity: severity,
+		Field:    field,
+		Expected: profileValue,
+		Actual:   clientValue,
+		Message:  "TLS boolean field differs from the closest browser profile.",
+	})
+	*penalty += weight
+}
+
+func addTLSAvailabilityIssues(issues *[]report.Issue, client, profile map[string]any) {
+	if boolValue(client, "present") || boolValue(profile, "present") {
+		*issues = append(*issues, report.Issue{
+			Category: "tls",
+			Severity: "info",
+			Field:    "ja3",
+			Message:  "JA3 is unavailable in the current collector because standard Go net/http does not expose the raw ClientHello after handshake.",
+		})
+	}
+
+	if stringValue(client, "negotiated_protocol") == "h2" || stringValue(profile, "negotiated_protocol") == "h2" {
+		*issues = append(*issues, report.Issue{
+			Category: "http2",
+			Severity: "info",
+			Field:    "settings",
+			Message:  "HTTP/2 SETTINGS are unavailable in the current collector and require a lower-level HTTP/2 capture path.",
+		})
+	}
 }
 
 func decodeObservation(observation storage.Observation) (observationData, error) {
