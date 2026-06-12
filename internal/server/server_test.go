@@ -272,6 +272,80 @@ func TestGateCapturesObservation(t *testing.T) {
 	}
 }
 
+func TestGetReport(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	observation := &storage.Observation{Kind: "client_request"}
+	if err := store.CreateObservation(ctx, observation); err != nil {
+		t.Fatalf("create observation: %v", err)
+	}
+	report := &storage.Report{
+		ObservationID: observation.ID,
+		Similarity:    92,
+		Data:          json.RawMessage(`{"observation_id":"` + observation.ID + `","ranked_matches":[],"issues":[]}`),
+	}
+	if err := store.CreateReport(ctx, report); err != nil {
+		t.Fatalf("create report: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/reports/"+report.ID, nil)
+	rec := httptest.NewRecorder()
+
+	New(store).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	var response struct {
+		ID            string `json:"id"`
+		ObservationID string `json:"observation_id"`
+		Similarity    int    `json:"similarity"`
+		Report        struct {
+			ObservationID string `json:"observation_id"`
+		} `json:"report"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if response.ID != report.ID {
+		t.Fatalf("id = %q, want %q", response.ID, report.ID)
+	}
+	if response.ObservationID != observation.ID || response.Report.ObservationID != observation.ID {
+		t.Fatalf("observation IDs = %q/%q, want %q", response.ObservationID, response.Report.ObservationID, observation.ID)
+	}
+	if response.Similarity != 92 {
+		t.Fatalf("similarity = %d, want 92", response.Similarity)
+	}
+}
+
+func TestGetReportNotFound(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/reports/report_missing", nil)
+	rec := httptest.NewRecorder()
+
+	New(store).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+}
+
 func TestGateAnalyzesAgainstProfile(t *testing.T) {
 	t.Parallel()
 

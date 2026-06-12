@@ -2,7 +2,9 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"html/template"
 	"log/slog"
 	"net/http"
@@ -60,6 +62,7 @@ func New(store *storage.Store) http.Handler {
 	mux.HandleFunc("GET /api/profiles", server.handleListProfiles)
 	mux.HandleFunc("POST /api/profiles", server.handleCreateProfile)
 	mux.HandleFunc("DELETE /api/profiles/{id}", server.handleDeleteProfile)
+	mux.HandleFunc("GET /api/reports/{id}", server.handleGetReport)
 	mux.HandleFunc("GET /healthz", server.handleHealthz)
 	mux.HandleFunc("/gate", server.handleGate)
 	return mux
@@ -291,6 +294,54 @@ func (s *Server) listDashboardReports(ctx context.Context) ([]dashboardReport, e
 	}
 
 	return summaries, nil
+}
+
+func (s *Server) handleGetReport(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"status": "error",
+			"error":  "storage is not configured",
+		})
+		return
+	}
+
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"status": "error",
+			"error":  "report id is required",
+		})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+
+	storedReport, err := s.store.GetReport(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeJSON(w, http.StatusNotFound, map[string]any{
+			"status": "error",
+			"error":  "report not found",
+		})
+		return
+	}
+	if err != nil {
+		slog.Error("get report", "report_id", id, "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]any{
+			"status": "error",
+			"error":  "failed to get report",
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id":              storedReport.ID,
+		"observation_id":  storedReport.ObservationID,
+		"best_profile_id": storedReport.BestProfileID,
+		"similarity":      storedReport.Similarity,
+		"created_at":      storedReport.CreatedAt,
+		"report":          json.RawMessage(storedReport.Data),
+	})
 }
 
 func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
