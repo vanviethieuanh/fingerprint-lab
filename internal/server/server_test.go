@@ -124,6 +124,63 @@ func TestListProfiles(t *testing.T) {
 	}
 }
 
+func TestDeleteProfile(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	observation := &storage.Observation{Kind: "browser_profile"}
+	if err := store.CreateObservation(ctx, observation); err != nil {
+		t.Fatalf("create observation: %v", err)
+	}
+	profile := &storage.Profile{ObservationID: observation.ID, BrowserName: "Safari"}
+	if err := store.CreateProfile(ctx, profile); err != nil {
+		t.Fatalf("create profile: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/profiles/"+profile.ID, nil)
+	rec := httptest.NewRecorder()
+
+	New(store).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	profiles, err := store.ListProfiles(ctx)
+	if err != nil {
+		t.Fatalf("list profiles: %v", err)
+	}
+	if len(profiles) != 0 {
+		t.Fatalf("profiles length = %d, want 0", len(profiles))
+	}
+}
+
+func TestDeleteProfileNotFound(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/profiles/profile_missing", nil)
+	rec := httptest.NewRecorder()
+
+	New(store).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+}
+
 func TestCreateProfileRejectsInvalidJSON(t *testing.T) {
 	t.Parallel()
 

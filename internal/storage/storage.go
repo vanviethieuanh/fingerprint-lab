@@ -169,6 +169,35 @@ order by created_at desc
 	return profiles, rows.Err()
 }
 
+func (s *Store) DeleteProfile(ctx context.Context, id string) (bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+
+	var observationID string
+	err = tx.QueryRowContext(ctx, `select observation_id from profiles where id = ?`, id).Scan(&observationID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+
+	if _, err := tx.ExecContext(ctx, `delete from profiles where id = ?`, id); err != nil {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, `delete from observations where id = ?`, observationID); err != nil {
+		return false, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func (s *Store) CreateReport(ctx context.Context, report *Report) error {
 	if report == nil {
 		return errors.New("report is nil")

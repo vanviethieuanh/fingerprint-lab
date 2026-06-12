@@ -2,7 +2,9 @@ package storage
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"testing"
 )
@@ -95,5 +97,63 @@ func TestStoreRejectsInvalidJSON(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("expected invalid JSON error")
+	}
+}
+
+func TestDeleteProfileDeletesProfileAndObservation(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store, err := Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	observation := &Observation{Kind: "browser_profile"}
+	if err := store.CreateObservation(ctx, observation); err != nil {
+		t.Fatalf("create observation: %v", err)
+	}
+	profile := &Profile{ObservationID: observation.ID, BrowserName: "Chrome"}
+	if err := store.CreateProfile(ctx, profile); err != nil {
+		t.Fatalf("create profile: %v", err)
+	}
+
+	deleted, err := store.DeleteProfile(ctx, profile.ID)
+	if err != nil {
+		t.Fatalf("delete profile: %v", err)
+	}
+	if !deleted {
+		t.Fatal("expected profile deletion")
+	}
+
+	profiles, err := store.ListProfiles(ctx)
+	if err != nil {
+		t.Fatalf("list profiles: %v", err)
+	}
+	if len(profiles) != 0 {
+		t.Fatalf("profiles length = %d, want 0", len(profiles))
+	}
+	if _, err := store.GetObservation(ctx, observation.ID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("get deleted observation error = %v, want sql.ErrNoRows", err)
+	}
+}
+
+func TestDeleteProfileReturnsFalseForMissingProfile(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store, err := Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	deleted, err := store.DeleteProfile(ctx, "profile_missing")
+	if err != nil {
+		t.Fatalf("delete profile: %v", err)
+	}
+	if deleted {
+		t.Fatal("expected missing profile to return false")
 	}
 }

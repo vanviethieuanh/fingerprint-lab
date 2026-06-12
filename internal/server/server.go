@@ -27,6 +27,7 @@ func New(store *storage.Store) http.Handler {
 	mux.HandleFunc("GET /record", server.handleRecord)
 	mux.HandleFunc("GET /api/profiles", server.handleListProfiles)
 	mux.HandleFunc("POST /api/profiles", server.handleCreateProfile)
+	mux.HandleFunc("DELETE /api/profiles/{id}", server.handleDeleteProfile)
 	mux.HandleFunc("GET /healthz", server.handleHealthz)
 	mux.HandleFunc("/gate", server.handleGate)
 	return mux
@@ -160,6 +161,50 @@ func (s *Server) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
 		"status":         "captured",
 		"profile":        profile,
 		"observation_id": observation.ID,
+	})
+}
+
+func (s *Server) handleDeleteProfile(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"status": "error",
+			"error":  "storage is not configured",
+		})
+		return
+	}
+
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"status": "error",
+			"error":  "profile id is required",
+		})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+
+	deleted, err := s.store.DeleteProfile(ctx, id)
+	if err != nil {
+		slog.Error("delete profile", "profile_id", id, "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]any{
+			"status": "error",
+			"error":  "failed to delete profile",
+		})
+		return
+	}
+	if !deleted {
+		writeJSON(w, http.StatusNotFound, map[string]any{
+			"status": "error",
+			"error":  "profile not found",
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":     "deleted",
+		"profile_id": id,
 	})
 }
 
