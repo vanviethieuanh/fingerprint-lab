@@ -14,6 +14,7 @@ import (
 
 	"fingerprint-lab/internal/server"
 	"fingerprint-lab/internal/storage"
+	"fingerprint-lab/internal/tlscert"
 )
 
 func main() {
@@ -44,6 +45,10 @@ func runServe(args []string) error {
 
 	addr := flags.String("addr", "localhost:8080", "address to bind")
 	dbPath := flags.String("db", "./fingerprint-lab.db", "SQLite database path")
+	https := flags.Bool("https", false, "enable HTTPS listener with a persistent local self-signed certificate")
+	httpsAddr := flags.String("https-addr", "localhost:8443", "HTTPS address to bind")
+	certPath := flags.String("cert", "./fingerprint-lab-certs/localhost.crt", "HTTPS certificate path")
+	keyPath := flags.String("key", "./fingerprint-lab-certs/localhost.key", "HTTPS private key path")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -54,16 +59,28 @@ func runServe(args []string) error {
 	}
 	defer store.Close()
 
+	handler := server.New(store)
 	httpServer := &http.Server{
 		Addr:              *addr,
-		Handler:           server.New(store),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
+	}
+	servers := []*http.Server{httpServer}
+	if *https {
+		if err := tlscert.EnsureSelfSigned(*certPath, *keyPath); err != nil {
+			return fmt.Errorf("ensure HTTPS certificate: %w", err)
+		}
+		servers = append(servers, &http.Server{
+			Addr:              *httpsAddr,
+			Handler:           handler,
+			ReadHeaderTimeout: 5 * time.Second,
+		})
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	errc := make(chan error, 1)
+	errc := make(chan error, len(servers))
 	go func() {
 		slog.Info("fingerprint lab server started", "addr", *addr, "url", "http://"+*addr, "db", *dbPath)
 		err := httpServer.ListenAndServe()
@@ -73,15 +90,39 @@ func runServe(args []string) error {
 		}
 		errc <- nil
 	}()
+	if *https {
+		httpsServer := servers[1]
+		go func() {
+			slog.Info("fingerprint lab HTTPS server started", "addr", *httpsAddr, "url", "https://"+*httpsAddr, "cert", *certPath)
+			err := httpsServer.ListenAndServeTLS(*certPath, *keyPath)
+			if err != nil && !errors.Is(err, http.ErrServerClosed) {
+				errc <- err
+				return
+			}
+			errc <- nil
+		}()
+	}
 
 	select {
 	case err := <-errc:
+		shutdownServers(servers)
 		return err
 	case <-ctx.Done():
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		return httpServer.Shutdown(shutdownCtx)
+		return shutdownServers(servers)
 	}
+}
+
+func shutdownServers(servers []*http.Server) error {
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	var shutdownErr error
+	for _, server := range servers {
+		if err := server.Shutdown(shutdownCtx); err != nil && shutdownErr == nil {
+			shutdownErr = err
+		}
+	}
+	return shutdownErr
 }
 
 func usageError() error {
@@ -90,7 +131,7 @@ func usageError() error {
 
 func usage() string {
 	return `Usage:
-  fp-lab serve [--addr localhost:8080] [--db ./fingerprint-lab.db]
+  fp-lab serve [--addr localhost:8080] [--db ./fingerprint-lab.db] [--https]
 
 Commands:
   serve    Start the local Fingerprint Lab server`
