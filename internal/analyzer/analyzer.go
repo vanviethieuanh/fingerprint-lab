@@ -107,6 +107,15 @@ func compare(client, profile observationData) ([]report.Issue, int) {
 
 	clientUA := client.HTTP.UserAgent
 	profileUA := profile.HTTP.UserAgent
+	if clientName := knownNonBrowserClient(clientUA); clientName != "" {
+		add(report.Issue{
+			Category: "http",
+			Severity: "medium",
+			Field:    "user_agent",
+			Actual:   clientUA,
+			Message:  "User-Agent identifies the request as " + clientName + " rather than a browser.",
+		}, 10)
+	}
 	if clientUA != "" && profileUA != "" && browserFamily(clientUA) != browserFamily(profileUA) {
 		add(report.Issue{
 			Category: "http",
@@ -120,11 +129,27 @@ func compare(client, profile observationData) ([]report.Issue, int) {
 
 	clientHeaders := normalizeHeaders(client.HTTP.Headers)
 	profileHeaders := normalizeHeaders(profile.HTTP.Headers)
-	compareHeaderPresence(&issues, &penalty, clientHeaders, profileHeaders, "accept-language", "medium", 8)
-	compareHeaderPresence(&issues, &penalty, clientHeaders, profileHeaders, "sec-ch-ua", "medium", 8)
-	compareHeaderPresence(&issues, &penalty, clientHeaders, profileHeaders, "sec-fetch-site", "low", 4)
-	compareHeaderPresence(&issues, &penalty, clientHeaders, profileHeaders, "sec-fetch-mode", "low", 4)
-	compareHeaderValue(&issues, &penalty, clientHeaders, profileHeaders, "accept", "low", 3)
+	for _, header := range browserHeaderChecks {
+		compareHeaderPresence(&issues, &penalty, clientHeaders, profileHeaders, header.name, header.severity, header.weight)
+	}
+	for _, header := range selectedHeaderValueChecks {
+		compareHeaderValue(&issues, &penalty, clientHeaders, profileHeaders, header.name, header.severity, header.weight)
+	}
+	for _, name := range browserOnlyHeaderNames(profileHeaders) {
+		if _, clientHas := clientHeaders[name]; !clientHas {
+			compareHeaderPresence(&issues, &penalty, clientHeaders, profileHeaders, name, "low", 2)
+		}
+	}
+	for _, name := range unexpectedClientHeaderNames(clientHeaders, profileHeaders) {
+		issues = append(issues, report.Issue{
+			Category: "http",
+			Severity: "low",
+			Field:    "headers." + name,
+			Actual:   clientHeaders[name],
+			Message:  "Client sent a header that is not present in the closest browser profile.",
+		})
+		penalty += 1
+	}
 
 	clientTLSPresent := boolValue(client.TLS, "present")
 	profileTLSPresent := boolValue(profile.TLS, "present")
@@ -146,6 +171,32 @@ func compare(client, profile observationData) ([]report.Issue, int) {
 	}
 
 	return issues, penalty
+}
+
+type headerCheck struct {
+	name     string
+	severity string
+	weight   int
+}
+
+var browserHeaderChecks = []headerCheck{
+	{name: "accept-language", severity: "medium", weight: 8},
+	{name: "sec-ch-ua", severity: "medium", weight: 8},
+	{name: "sec-ch-ua-mobile", severity: "low", weight: 3},
+	{name: "sec-ch-ua-platform", severity: "low", weight: 3},
+	{name: "sec-fetch-dest", severity: "low", weight: 4},
+	{name: "sec-fetch-mode", severity: "low", weight: 4},
+	{name: "sec-fetch-site", severity: "low", weight: 4},
+	{name: "sec-fetch-user", severity: "low", weight: 3},
+	{name: "upgrade-insecure-requests", severity: "low", weight: 3},
+}
+
+var selectedHeaderValueChecks = []headerCheck{
+	{name: "accept", severity: "low", weight: 3},
+	{name: "accept-language", severity: "low", weight: 3},
+	{name: "sec-fetch-dest", severity: "low", weight: 2},
+	{name: "sec-fetch-mode", severity: "low", weight: 2},
+	{name: "sec-fetch-site", severity: "low", weight: 2},
 }
 
 func compareHeaderPresence(issues *[]report.Issue, penalty *int, client, profile map[string][]string, name, severity string, weight int) {
@@ -224,6 +275,51 @@ func normalizeHeaders(headers map[string][]string) map[string][]string {
 	return normalized
 }
 
+func browserOnlyHeaderNames(profileHeaders map[string][]string) []string {
+	var names []string
+	for name := range profileHeaders {
+		if isBrowserSignalHeader(name) && !configuredHeaderCheck(name, browserHeaderChecks) {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+func unexpectedClientHeaderNames(clientHeaders, profileHeaders map[string][]string) []string {
+	var names []string
+	for name := range clientHeaders {
+		if _, profileHas := profileHeaders[name]; profileHas || ignoredExtraHeader(name) {
+			continue
+		}
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+func configuredHeaderCheck(name string, checks []headerCheck) bool {
+	for _, check := range checks {
+		if check.name == name {
+			return true
+		}
+	}
+	return false
+}
+
+func isBrowserSignalHeader(name string) bool {
+	return strings.HasPrefix(name, "sec-") || name == "accept-language" || name == "upgrade-insecure-requests"
+}
+
+func ignoredExtraHeader(name string) bool {
+	switch name {
+	case "accept", "accept-encoding", "connection", "content-length", "host", "user-agent":
+		return true
+	default:
+		return false
+	}
+}
+
 func browserFamily(userAgent string) string {
 	ua := strings.ToLower(userAgent)
 	switch {
@@ -237,6 +333,28 @@ func browserFamily(userAgent string) string {
 		return "safari"
 	default:
 		return strings.TrimSpace(ua)
+	}
+}
+
+func knownNonBrowserClient(userAgent string) string {
+	ua := strings.ToLower(userAgent)
+	switch {
+	case strings.Contains(ua, "python-requests"):
+		return "python-requests"
+	case strings.Contains(ua, "scrapy"):
+		return "Scrapy"
+	case strings.Contains(ua, "curl/"):
+		return "curl"
+	case strings.Contains(ua, "wget/"):
+		return "wget"
+	case strings.Contains(ua, "go-http-client"):
+		return "Go HTTP client"
+	case strings.Contains(ua, "httpx"):
+		return "httpx"
+	case strings.Contains(ua, "aiohttp"):
+		return "aiohttp"
+	default:
+		return ""
 	}
 }
 

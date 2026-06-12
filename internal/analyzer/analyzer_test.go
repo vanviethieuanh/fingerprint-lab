@@ -69,3 +69,34 @@ func TestAnalyzeReportsNoProfiles(t *testing.T) {
 		t.Fatalf("issue category = %q, want profile", report.Issues[0].Category)
 	}
 }
+
+func TestAnalyzeReportsHTTPClientDifferences(t *testing.T) {
+	t.Parallel()
+
+	client := storage.Observation{
+		ID:   "obs_client",
+		Data: json.RawMessage(`{"http":{"protocol":"HTTP/1.1","user_agent":"python-requests/2.32","headers":{"Accept":["*/*"],"X-Scrapy-Request":["1"]}},"tls":{"present":false}}`),
+	}
+	profile := ProfileObservation{
+		Profile: storage.Profile{ID: "profile_chrome", BrowserName: "Chrome", BrowserVersion: "137"},
+		Observation: storage.Observation{
+			Label: "Chrome 137",
+			Data:  json.RawMessage(`{"http":{"protocol":"HTTP/1.1","user_agent":"Mozilla/5.0 Chrome/137.0.0.0 Safari/537.36","headers":{"Accept":["text/html"],"Accept-Language":["en-US"],"Sec-Ch-Ua":["Chromium"],"Sec-Ch-Ua-Platform":["macOS"],"Sec-Fetch-Dest":["document"],"Sec-Fetch-Mode":["navigate"],"Upgrade-Insecure-Requests":["1"]}},"tls":{"present":false}}`),
+		},
+	}
+
+	report, err := Analyze(client, []ProfileObservation{profile})
+	if err != nil {
+		t.Fatalf("analyze: %v", err)
+	}
+
+	fields := map[string]bool{}
+	for _, issue := range report.Issues {
+		fields[issue.Field] = true
+	}
+	for _, field := range []string{"user_agent", "headers.sec-ch-ua", "headers.sec-ch-ua-platform", "headers.sec-fetch-dest", "headers.upgrade-insecure-requests", "headers.x-scrapy-request"} {
+		if !fields[field] {
+			t.Fatalf("expected issue field %q in %+v", field, report.Issues)
+		}
+	}
+}
