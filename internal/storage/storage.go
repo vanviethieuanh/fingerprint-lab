@@ -220,6 +220,39 @@ where id = ?
 	return &report, nil
 }
 
+func (s *Store) ListReportsForObservation(ctx context.Context, observationID string) ([]Report, error) {
+	rows, err := s.db.QueryContext(ctx, `
+select id, observation_id, coalesce(best_profile_id, ''), similarity, report_json, created_at
+from reports
+where observation_id = ?
+order by created_at desc
+`, observationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var reports []Report
+	for rows.Next() {
+		var report Report
+		var createdAt string
+		var data string
+		if err := rows.Scan(&report.ID, &report.ObservationID, &report.BestProfileID, &report.Similarity, &data, &createdAt); err != nil {
+			return nil, err
+		}
+
+		parsed, err := parseTime(createdAt)
+		if err != nil {
+			return nil, err
+		}
+		report.CreatedAt = parsed
+		report.Data = json.RawMessage(data)
+		reports = append(reports, report)
+	}
+
+	return reports, rows.Err()
+}
+
 func (s *Store) init(ctx context.Context) error {
 	statements := []string{
 		`pragma foreign_keys = on`,

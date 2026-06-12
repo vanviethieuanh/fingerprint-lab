@@ -10,7 +10,9 @@ import (
 	"strings"
 	"time"
 
+	"fingerprint-lab/internal/analyzer"
 	"fingerprint-lab/internal/collector"
+	"fingerprint-lab/internal/report"
 	"fingerprint-lab/internal/storage"
 )
 
@@ -102,7 +104,8 @@ func (s *Server) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	data, err := mergeBrowserData(requestData, payload.Browser)
+	userAgent := firstString(browserString(payload.Browser, "user_agent"), r.UserAgent())
+	data, err := mergeBrowserData(requestData, payload.Browser, userAgent)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{
 			"status": "error",
@@ -111,7 +114,6 @@ func (s *Server) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userAgent := firstString(browserString(payload.Browser, "user_agent"), r.UserAgent())
 	browserName, browserVersion := inferBrowser(userAgent)
 	platform := inferPlatform(payload.Browser)
 	label := strings.TrimSpace(payload.Label)
@@ -234,16 +236,88 @@ func (s *Server) handleGate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	profileObservations, err := s.profileObservations(ctx)
+	if err != nil {
+		slog.Error("load profile observations", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]any{
+			"status": "error",
+			"error":  "failed to load profiles",
+		})
+		return
+	}
+
+	reportData, err := analyzer.Analyze(*observation, profileObservations)
+	if err != nil {
+		slog.Error("analyze gate observation", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]any{
+			"status": "error",
+			"error":  "failed to analyze observation",
+		})
+		return
+	}
+
+	reportJSON, err := json.Marshal(reportData)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{
+			"status": "error",
+			"error":  err.Error(),
+		})
+		return
+	}
+
+	storedReport := &storage.Report{
+		ObservationID: observation.ID,
+		Similarity:    reportSimilarity(reportData.BestMatch),
+		Data:          reportJSON,
+	}
+	if reportData.BestMatch != nil {
+		storedReport.BestProfileID = reportData.BestMatch.ProfileID
+	}
+	if err := s.store.CreateReport(ctx, storedReport); err != nil {
+		slog.Error("store gate report", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]any{
+			"status": "error",
+			"error":  "failed to store report",
+		})
+		return
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":         "captured",
 		"observation_id": observation.ID,
+		"report_id":      storedReport.ID,
 		"kind":           observation.Kind,
 		"data":           json.RawMessage(data),
-		"analysis": map[string]any{
-			"status":  "not_implemented",
-			"message": "analysis will be added in a later phase",
-		},
+		"report":         reportData,
 	})
+}
+
+func (s *Server) profileObservations(ctx context.Context) ([]analyzer.ProfileObservation, error) {
+	profiles, err := s.store.ListProfiles(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	observations := make([]analyzer.ProfileObservation, 0, len(profiles))
+	for _, profile := range profiles {
+		observation, err := s.store.GetObservation(ctx, profile.ObservationID)
+		if err != nil {
+			return nil, err
+		}
+		observations = append(observations, analyzer.ProfileObservation{
+			Profile:     profile,
+			Observation: *observation,
+		})
+	}
+
+	return observations, nil
+}
+
+func reportSimilarity(match *report.Match) int {
+	if match == nil {
+		return 0
+	}
+	return match.Similarity
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {
@@ -257,10 +331,13 @@ type profileCapturePayload struct {
 	Browser map[string]any `json:"browser"`
 }
 
-func mergeBrowserData(requestData json.RawMessage, browser map[string]any) (json.RawMessage, error) {
+func mergeBrowserData(requestData json.RawMessage, browser map[string]any, userAgent string) (json.RawMessage, error) {
 	var data map[string]any
 	if err := json.Unmarshal(requestData, &data); err != nil {
 		return nil, err
+	}
+	if httpData, ok := data["http"].(map[string]any); ok && userAgent != "" {
+		httpData["user_agent"] = userAgent
 	}
 	data["browser"] = browser
 	return json.Marshal(data)
