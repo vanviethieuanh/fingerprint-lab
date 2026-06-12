@@ -1,8 +1,12 @@
 # Fingerprint Lab
 
-Fingerprint Lab is a local-first developer tool for understanding why an HTTP client behaves differently from a real browser.
+Fingerprint Lab is a local-first developer tool for understanding why an HTTP
+client behaves differently from a real browser.
 
-It is designed for observability, debugging, and analysis. It does not attempt to bypass anti-bot systems, emulate specific vendors, or predict whether a request will pass or fail any third-party protection system.
+It is designed for observability, debugging, and analysis.
+It does not attempt to bypass anti-bot systems, emulate specific vendors,
+or predict whether a request will pass or fail any third-party protection
+system.
 
 The primary question Fingerprint Lab answers is:
 
@@ -11,7 +15,8 @@ The primary question Fingerprint Lab answers is:
 ## Goals
 
 - Capture observations from real browsers.
-- Capture observations from arbitrary clients such as Scrapy, requests, curl, Playwright, Go, or Rust clients.
+- Capture observations from arbitrary clients such as Scrapy, requests, curl,
+  Playwright, Go, or Rust clients.
 - Compare client observations against browser profiles.
 - Produce human-readable and machine-readable reports.
 - Support iterative improvement loops for developers and AI agents.
@@ -19,7 +24,8 @@ The primary question Fingerprint Lab answers is:
 ## Non-Goals
 
 - Do not bypass anti-bot systems.
-- Do not claim whether a request will pass Cloudflare, Akamai, DataDome, or similar systems.
+- Do not claim whether a request will pass Cloudflare, Akamai, DataDome,
+  or similar systems.
 - Do not generate fake fingerprints.
 - Do not focus on evasion.
 - Do not prematurely define a rigid fingerprint schema.
@@ -36,7 +42,8 @@ Analyzers
 Report
 ```
 
-An observation is raw captured data. An analyzer compares observations and produces structured findings.
+An observation is raw captured data.
+An analyzer compares observations and produces structured findings.
 
 This keeps storage flexible as new signals are added later.
 
@@ -297,7 +304,8 @@ Returns a stored report as JSON.
 ### Phase 4: Gate Endpoint
 
 - Add `ANY /gate` handler.
-- Capture method, path, protocol, headers, header order where possible, body metadata, remote address, and TLS connection state.
+- Capture method, path, protocol, headers, header order where possible,
+  body metadata, remote address, and TLS connection state.
 - Store the client observation.
 - Run analyzers against available profiles.
 - Return JSON by default.

@@ -2,7 +2,8 @@
 
 ## Overview
 
-This directory contains a comprehensive technical analysis of JA3 and HTTP/2 fingerprinting implementations in the Fingerprint Lab codebase.
+This directory contains a comprehensive technical analysis of JA3 and HTTP/2
+fingerprinting implementations in the Fingerprint Lab codebase.
 
 **Analysis Date:** June 12, 2026  
 **Status:** Complete with recommendations and implementation roadmap  
@@ -282,7 +283,8 @@ Impact:                 +15-20% accuracy improvement
 A: No, but it's clearly acknowledged. See JA3_HTTP2_ANALYSIS.md Part 1, Section 1.1
 
 **Q: Why can't JA3 work?**
-A: Go's crypto/tls discards ClientHello after handshake. See ANALYSIS_SUMMARY.txt or JA3_HTTP2_ANALYSIS.md Part 1, Section 1.5
+A: Go's crypto/tls discards ClientHello after handshake.
+   See ANALYSIS_SUMMARY.txt or JA3_HTTP2_ANALYSIS.md Part 1, Section 1.5
 
 **Q: Is HTTP/2 fingerprinting implemented?**
 A: No, but it's clearly acknowledged. See JA3_HTTP2_ANALYSIS.md Part 2, Section 2.1
@@ -291,16 +293,19 @@ A: No, but it's clearly acknowledged. See JA3_HTTP2_ANALYSIS.md Part 2, Section 
 A: Go's net/http abstracts it away. See JA3_HTTP2_ANALYSIS.md Part 2, Section 2.4-2.5
 
 **Q: What IS working?**
-A: HTTP headers, TLS basics, browser detection. See ANALYSIS_SUMMARY.txt or JA3_HTTP2_ANALYSIS.md Part 3, Section 3.3
+A: HTTP headers, TLS basics, and browser detection.
+   See ANALYSIS_SUMMARY.txt or JA3_HTTP2_ANALYSIS.md Part 3, Section 3.3
 
 **Q: How complete is the implementation?**
 A: ~60-65% of critical signals covered. See ANALYSIS_SUMMARY.txt Data Coverage section
 
 **Q: What should we do next?**
-A: Implement Priority 1 recommendations (3-4 weeks, 32-53 hours). See ANALYSIS_SUMMARY.txt or JA3_HTTP2_ANALYSIS.md Part 6
+A: Implement Priority 1 recommendations (3-4 weeks, 32-53 hours).
+   See ANALYSIS_SUMMARY.txt or JA3_HTTP2_ANALYSIS.md Part 6
 
 **Q: How long will improvements take?**
-A: Priority 1: 3-4 weeks. Priority 2: 4-8 weeks. See JA3_HTTP2_ANALYSIS.md Part 6, Implementation Roadmap
+A: Priority 1: 3-4 weeks. Priority 2: 4-8 weeks.
+   See JA3_HTTP2_ANALYSIS.md Part 6, Implementation Roadmap
 
 ---
 

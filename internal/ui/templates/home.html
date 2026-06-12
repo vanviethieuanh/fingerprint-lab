@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Fingerprint Lab</title>
   <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/overrides.css">
 </head>
 <body class="min-h-screen bg-slate-950 text-slate-100">
   <main class="mx-auto flex min-h-screen w-full max-w-6xl flex-col gap-8 px-5 py-8 sm:px-8">
@@ -15,7 +16,7 @@
           <p class="text-sm font-medium uppercase tracking-[0.28em] text-cyan-300">Local Observatory</p>
           <div>
             <h1 class="text-3xl font-semibold tracking-tight text-white sm:text-5xl">Fingerprint Lab</h1>
-            <p class="mt-3 max-w-2xl text-base leading-7 text-slate-300">Capture real browser profiles, send client traffic to <code class="rounded bg-slate-800 px-1.5 py-0.5 text-cyan-200">/gate</code>, and inspect measurable differences.</p>
+            <p class="mt-3 max-w-2xl text-base leading-7 text-slate-300">Capture real browser profiles, send client traffic to <code class="rounded bg-slate-800 px-1.5 py-0.5 text-cyan-200 ui-inline-code">/gate</code>, and inspect measurable differences.</p>
           </div>
         </div>
         <a class="inline-flex items-center justify-center rounded-2xl bg-cyan-300 px-5 py-3 text-sm font-semibold text-slate-950 transition hover:bg-cyan-200" href="/record">Record Browser</a>
@@ -24,7 +25,7 @@
 
     <section class="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
       <div class="rounded-3xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
-        <div class="flex items-center justify-between gap-4">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 class="text-xl font-semibold text-white">Browser Profiles</h2>
             <p class="mt-1 text-sm text-slate-400">Reference observations captured from real browsers.</p>
@@ -39,9 +40,9 @@
             {{range .Profiles}}
               <article id="profile-{{.ID}}" class="rounded-2xl border border-slate-800 bg-slate-950/70 p-4">
                 <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
+                  <div class="ui-min-w-0">
                     <div class="flex flex-wrap items-center gap-2">
-                      <h3 class="font-semibold text-white">{{if .BrowserName}}{{.BrowserName}}{{else}}Unknown browser{{end}}{{if .BrowserVersion}} {{.BrowserVersion}}{{end}}</h3>
+                      <h3 class="font-semibold text-white ui-wrap-anywhere">{{if .BrowserName}}{{.BrowserName}}{{else}}Unknown browser{{end}}{{if .BrowserVersion}} {{.BrowserVersion}}{{end}}</h3>
                       {{if eq .CaptureScheme "HTTPS"}}
                         <span class="rounded-full bg-emerald-950 px-2.5 py-1 text-xs font-medium text-emerald-200">HTTPS capture</span>
                       {{else}}
@@ -50,9 +51,9 @@
                       {{if .Platform}}<span class="rounded-full bg-slate-800 px-2.5 py-1 text-xs text-slate-300">{{.Platform}}</span>{{end}}
                       <span class="rounded-full bg-slate-800 px-2.5 py-1 text-xs text-slate-300">{{localTime .CreatedAt}}</span>
                     </div>
-                    <p class="mt-2 text-xs text-slate-500">Profile ID: <code>{{.ID}}</code></p>
+                    <p class="mt-2 text-xs text-slate-500 ui-wrap-anywhere">Profile ID: <code class="ui-inline-code">{{.ID}}</code></p>
                   </div>
-                  <button class="rounded-xl border border-red-900/70 px-3 py-2 text-sm font-medium text-red-200 transition hover:bg-red-950/60" type="button" data-delete-profile="{{.ID}}">Delete</button>
+                  <button class="shrink-0 rounded-xl border border-red-900/70 px-3 py-2 text-sm font-medium text-red-200 transition hover:bg-red-950/60" type="button" data-delete-profile="{{.ID}}">Delete</button>
                 </div>
               </article>
             {{end}}
@@ -69,17 +70,17 @@
         <h2 class="text-xl font-semibold text-white">How To Test</h2>
         <ol class="mt-5 space-y-4 text-sm text-slate-300">
           <li class="flex gap-3"><span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-cyan-300 text-xs font-bold text-slate-950">1</span><span>Record one or more real browser profiles.</span></li>
-          <li class="flex gap-3"><span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-cyan-300 text-xs font-bold text-slate-950">2</span><span>Send a client request to <code class="rounded bg-slate-800 px-1.5 py-0.5 text-cyan-200">http://localhost:8080/gate</code>.</span></li>
+          <li class="flex gap-3"><span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-cyan-300 text-xs font-bold text-slate-950">2</span><span>Send a client request to <code class="rounded bg-slate-800 px-1.5 py-0.5 text-cyan-200 ui-inline-code">http://localhost:8080/gate</code>.</span></li>
           <li class="flex gap-3"><span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-cyan-300 text-xs font-bold text-slate-950">3</span><span>Read the JSON report for best match, similarity, and differences.</span></li>
         </ol>
       </aside>
     </section>
 
     <section class="rounded-3xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
-      <div class="flex items-center justify-between gap-4">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 class="text-xl font-semibold text-white">Latest Reports</h2>
-          <p class="mt-1 text-sm text-slate-400">Most recent client observations analyzed by <code class="rounded bg-slate-800 px-1.5 py-0.5 text-cyan-200">/gate</code>.</p>
+          <p class="mt-1 text-sm text-slate-400">Most recent client observations analyzed by <code class="rounded bg-slate-800 px-1.5 py-0.5 text-cyan-200 ui-inline-code">/gate</code>.</p>
         </div>
         <span class="rounded-full border border-slate-700 px-3 py-1 text-xs font-medium text-slate-300">{{len .Reports}} shown</span>
       </div>
@@ -91,28 +92,28 @@
           {{range .Reports}}
             <article class="rounded-2xl border border-slate-800 bg-slate-950/70 p-4">
               <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
+                <div class="ui-min-w-0">
                   <div class="flex flex-wrap items-center gap-2">
-                    <a class="font-semibold text-white transition hover:text-cyan-200" href="/reports/{{.ID}}">
+                    <a class="max-w-full font-semibold text-white transition hover:text-cyan-200 ui-wrap-anywhere" href="/reports/{{.ID}}">
                       {{if .BestMatchLabel}}{{.ClientLabel}} - {{.BestMatchLabel}}{{else}}{{.ClientLabel}} - No profile match{{end}}
                     </a>
                     <span class="rounded-full bg-slate-800 px-2.5 py-1 text-xs text-slate-300">{{.Similarity}}% similarity</span>
                     <span class="rounded-full bg-slate-800 px-2.5 py-1 text-xs text-slate-300">{{.IssueCount}} issues</span>
                     <span class="rounded-full bg-slate-800 px-2.5 py-1 text-xs text-slate-300">{{localTime .CreatedAt}}</span>
                   </div>
-                  <p class="mt-2 text-xs text-slate-500">Report ID: <code>{{.ID}}</code> · Observation ID: <code>{{.ObservationID}}</code></p>
+                  <p class="mt-2 text-xs text-slate-500 ui-wrap-anywhere">Report ID: <code class="ui-inline-code">{{.ID}}</code> · Observation ID: <code class="ui-inline-code">{{.ObservationID}}</code></p>
                 </div>
               </div>
             </article>
           {{end}}
         </div>
       {{else}}
-        <div class="mt-5 rounded-2xl border border-dashed border-slate-700 p-8 text-center">
-          <p class="font-medium text-slate-200">No reports yet.</p>
-          <p class="mt-2 text-sm text-slate-400">Send a request to <code class="rounded bg-slate-800 px-1.5 py-0.5 text-cyan-200">/gate</code> after recording a browser profile.</p>
-        </div>
-      {{end}}
-    </section>
+          <div class="mt-5 rounded-2xl border border-dashed border-slate-700 p-8 text-center">
+            <p class="font-medium text-slate-200">No reports yet.</p>
+            <p class="mt-2 text-sm text-slate-400">Send a request to <code class="rounded bg-slate-800 px-1.5 py-0.5 text-cyan-200 ui-inline-code">/gate</code> after recording a browser profile.</p>
+          </div>
+        {{end}}
+      </section>
   </main>
 
   <script>

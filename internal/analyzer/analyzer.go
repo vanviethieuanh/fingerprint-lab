@@ -61,15 +61,18 @@ func Analyze(client storage.Observation, profiles []ProfileObservation) (report.
 			return result, err
 		}
 
-		issues, penalty := compare(clientData, profileData)
+		cmp := compare(clientData, profileData)
+		penalty := cmp.tlsPenalty + cmp.httpPenalty
 		similarity := clampSimilarity(100 - penalty)
 		results = append(results, analysisResult{
 			match: report.Match{
-				ProfileID:  profile.Profile.ID,
-				Label:      profileLabel(profile),
-				Similarity: similarity,
+				ProfileID:      profile.Profile.ID,
+				Label:          profileLabel(profile),
+				Similarity:     similarity,
+				TLSSimilarity:  clampSimilarity(100 - cmp.tlsPenalty),
+				HTTPSimilarity: clampSimilarity(100 - cmp.httpPenalty),
 			},
-			issues: issues,
+			issues: cmp.issues,
 		})
 	}
 
@@ -86,17 +89,26 @@ func Analyze(client storage.Observation, profiles []ProfileObservation) (report.
 	return result, nil
 }
 
-func compare(client, profile observationData) ([]report.Issue, int) {
-	var issues []report.Issue
-	penalty := 0
+type compareResult struct {
+	issues         []report.Issue
+	tlsPenalty     int
+	httpPenalty    int
+}
 
-	add := func(issue report.Issue, weight int) {
-		issues = append(issues, issue)
-		penalty += weight
+func compare(client, profile observationData) compareResult {
+	var res compareResult
+
+	addHTTP := func(issue report.Issue, weight int) {
+		res.issues = append(res.issues, issue)
+		res.httpPenalty += weight
+	}
+	addTLS := func(issue report.Issue, weight int) {
+		res.issues = append(res.issues, issue)
+		res.tlsPenalty += weight
 	}
 
 	if client.HTTP.Protocol != profile.HTTP.Protocol {
-		add(report.Issue{
+		addHTTP(report.Issue{
 			Category: "http",
 			Severity: "high",
 			Field:    "protocol",
@@ -109,7 +121,7 @@ func compare(client, profile observationData) ([]report.Issue, int) {
 	clientUA := client.HTTP.UserAgent
 	profileUA := profile.HTTP.UserAgent
 	if clientName := knownNonBrowserClient(clientUA); clientName != "" {
-		add(report.Issue{
+		addHTTP(report.Issue{
 			Category: "http",
 			Severity: "medium",
 			Field:    "user_agent",
@@ -118,7 +130,7 @@ func compare(client, profile observationData) ([]report.Issue, int) {
 		}, 10)
 	}
 	if clientUA != "" && profileUA != "" && browserFamily(clientUA) != browserFamily(profileUA) {
-		add(report.Issue{
+		addHTTP(report.Issue{
 			Category: "http",
 			Severity: "medium",
 			Field:    "user_agent",
@@ -131,31 +143,31 @@ func compare(client, profile observationData) ([]report.Issue, int) {
 	clientHeaders := normalizeHeaders(client.HTTP.Headers)
 	profileHeaders := normalizeHeaders(profile.HTTP.Headers)
 	for _, header := range browserHeaderChecks {
-		compareHeaderPresence(&issues, &penalty, clientHeaders, profileHeaders, header.name, header.severity, header.weight)
+		compareHeaderPresence(&res.issues, &res.httpPenalty, clientHeaders, profileHeaders, header.name, header.severity, header.weight)
 	}
 	for _, header := range selectedHeaderValueChecks {
-		compareHeaderValue(&issues, &penalty, clientHeaders, profileHeaders, header.name, header.severity, header.weight)
+		compareHeaderValue(&res.issues, &res.httpPenalty, clientHeaders, profileHeaders, header.name, header.severity, header.weight)
 	}
 	for _, name := range browserOnlyHeaderNames(profileHeaders) {
 		if _, clientHas := clientHeaders[name]; !clientHas {
-			compareHeaderPresence(&issues, &penalty, clientHeaders, profileHeaders, name, "low", 2)
+			compareHeaderPresence(&res.issues, &res.httpPenalty, clientHeaders, profileHeaders, name, "low", 2)
 		}
 	}
 	for _, name := range unexpectedClientHeaderNames(clientHeaders, profileHeaders) {
-		issues = append(issues, report.Issue{
+		res.issues = append(res.issues, report.Issue{
 			Category: "http",
 			Severity: "low",
 			Field:    "headers." + name,
 			Actual:   clientHeaders[name],
 			Message:  "Client sent a header that is not present in the closest browser profile.",
 		})
-		penalty += 1
+		res.httpPenalty += 1
 	}
 
 	clientTLSPresent := boolValue(client.TLS, "present")
 	profileTLSPresent := boolValue(profile.TLS, "present")
 	if clientTLSPresent != profileTLSPresent {
-		add(report.Issue{
+		addTLS(report.Issue{
 			Category: "tls",
 			Severity: "high",
 			Field:    "present",
@@ -166,18 +178,18 @@ func compare(client, profile observationData) ([]report.Issue, int) {
 	}
 
 	if clientTLSPresent && profileTLSPresent {
-		compareTLSString(&issues, &penalty, client.TLS, profile.TLS, "version", "high", 15)
-		compareTLSString(&issues, &penalty, client.TLS, profile.TLS, "negotiated_protocol", "medium", 8)
-		compareTLSString(&issues, &penalty, client.TLS, profile.TLS, "cipher_suite", "medium", 8)
-		compareTLSBool(&issues, &penalty, client.TLS, profile.TLS, "did_resume", "low", 2)
+		compareTLSString(&res.issues, &res.tlsPenalty, client.TLS, profile.TLS, "version", "high", 15)
+		compareTLSString(&res.issues, &res.tlsPenalty, client.TLS, profile.TLS, "negotiated_protocol", "medium", 8)
+		compareTLSString(&res.issues, &res.tlsPenalty, client.TLS, profile.TLS, "cipher_suite", "medium", 8)
+		compareTLSBool(&res.issues, &res.tlsPenalty, client.TLS, profile.TLS, "did_resume", "low", 2)
 	}
-	
-	// Compare ClientHello data (JA3 fingerprint) if available
-	compareClientHello(&issues, &penalty, client.ClientHello, profile.ClientHello)
-	
-	addTLSAvailabilityIssues(&issues, client.TLS, profile.TLS)
 
-	return issues, penalty
+	// Compare ClientHello data (JA3 fingerprint) if available
+	compareClientHello(&res.issues, &res.tlsPenalty, client.ClientHello, profile.ClientHello)
+
+	addTLSAvailabilityIssues(&res.issues, client.TLS, profile.TLS)
+
+	return res
 }
 
 type headerCheck struct {

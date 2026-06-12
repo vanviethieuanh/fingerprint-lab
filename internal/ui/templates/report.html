@@ -6,111 +6,306 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Report - Fingerprint Lab</title>
   <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/overrides.css">
+  <style>
+    .report-root { overflow-x: hidden; }
+    .report-root *, .report-root *::before, .report-root *::after { box-sizing: border-box; }
+    .report-grid, .report-grid > * { min-width: 0; }
+    .report-badges { min-width: 0; }
+    .report-badges code { max-width: 100%; }
+    .json-pane {
+      margin: 0;
+      max-width: 100%;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+      overflow: auto;
+    }
+    .ring-chart { transform: rotate(-90deg); }
+    .ring-track { fill: none; stroke: #1e293b; }
+    .ring-fill   { fill: none; stroke-linecap: round; transition: stroke-dashoffset 0.6s ease; }
+    .tooltip-wrap { position: relative; display: inline; }
+    .tooltip-wrap .tooltip-box {
+      visibility: hidden; opacity: 0; transition: opacity 0.15s;
+      position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+      background: #0f172a; border: 1px solid #334155; color: #cbd5e1;
+      font-size: 11px; padding: 5px 9px; border-radius: 8px;
+      white-space: nowrap; z-index: 50; pointer-events: none;
+    }
+    .tooltip-wrap:hover .tooltip-box { visibility: visible; opacity: 1; }
+    .ja3-seg { border-radius: 4px; padding: 1px 4px; cursor: default; display: inline; word-break: break-all; }
+    .ja3-version    { background: #1e3a5f; color: #93c5fd; }
+    .ja3-ciphers    { background: #1e3a2f; color: #6ee7b7; }
+    .ja3-extensions { background: #3b1e5f; color: #c4b5fd; }
+    .ja3-curves     { background: #3b2a1e; color: #fbbf24; }
+    .ja3-points     { background: #3b1e2a; color: #f9a8d4; }
+    .overflow-wrap-anywhere { overflow-wrap: anywhere; }
+  </style>
 </head>
-<body class="min-h-screen bg-slate-950 text-slate-100">
+<body class="report-root min-h-screen bg-slate-950 text-slate-100">
   <main class="mx-auto flex min-h-screen w-full max-w-6xl flex-col gap-6 px-5 py-8 sm:px-8">
-    <header class="rounded-3xl border border-slate-800 bg-slate-900/70 p-6 shadow-2xl shadow-black/20 sm:p-8">
+
+    <!-- Header -->
+    <header class="rounded-xl border border-slate-800 bg-slate-900/70 p-6 shadow-2xl shadow-black/20 sm:p-8">
       <a class="text-sm font-medium text-cyan-300 hover:text-cyan-200" href="/">Back to dashboard</a>
-      <div class="mt-6 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
-        <div class="space-y-3">
-          <p class="text-sm font-medium uppercase tracking-[0.28em] text-cyan-300">Report</p>
-          <div>
-            {{if .Report.BestMatch}}
-              <h1 class="text-3xl font-semibold tracking-tight text-white sm:text-5xl">{{.ClientLabel}} - {{.Report.BestMatch.Label}}</h1>
-            {{else}}
-              <h1 class="text-3xl font-semibold tracking-tight text-white sm:text-5xl">{{.ClientLabel}} - No profile match</h1>
-            {{end}}
-            <p class="mt-3 text-sm text-slate-400">Report ID: <code>{{.ID}}</code> · Observation ID: <code>{{.ObservationID}}</code></p>
-          </div>
+      <div class="mt-6">
+        <p class="text-sm font-medium uppercase tracking-[0.28em] text-cyan-300">Report</p>
+        <div class="mt-2">
+          {{if .Report.BestMatch}}
+            <h1 class="text-3xl font-semibold tracking-tight text-white sm:text-4xl ui-wrap-anywhere">{{.ClientLabel}} — {{.Report.BestMatch.Label}}</h1>
+          {{else}}
+            <h1 class="text-3xl font-semibold tracking-tight text-white sm:text-4xl ui-wrap-anywhere">{{.ClientLabel}} — No profile match</h1>
+          {{end}}
+          <p class="mt-2 text-sm text-slate-400 ui-wrap-anywhere">Report ID: <code class="ui-inline-code">{{.ID}}</code> · Observation ID: <code class="ui-inline-code">{{.ObservationID}}</code></p>
         </div>
-        <div class="rounded-3xl border border-slate-800 bg-slate-950/70 px-6 py-4 text-center">
-          <p class="text-xs uppercase tracking-[0.28em] text-slate-400">Similarity</p>
-          <p class="mt-1 text-4xl font-semibold text-cyan-300">{{.Similarity}}%</p>
-        </div>
+      </div>
+
+      <!-- Ring Charts -->
+      <div class="mt-8 flex flex-wrap justify-center gap-8 sm:justify-start">
+        {{template "ring" (dict "label" "TLS" "value" .TLSSimilarity "color" "#f97316" "track" "#431407")}}
+        {{template "ring" (dict "label" "HTTP" "value" .HTTPSimilarity "color" "#818cf8" "track" "#1e1b4b")}}
+        {{template "ring" (dict "label" "Overall" "value" .Similarity "color" "#22d3ee" "track" "#082f49")}}
       </div>
     </header>
 
-    <section class="rounded-3xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
+    <!-- TLS Details -->
+    <section class="rounded-xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
       <h2 class="text-xl font-semibold text-white">TLS Details</h2>
       {{if .ClientHello}}
-        <div class="mt-5 grid gap-4">
-          <div class="rounded-2xl border border-slate-800 bg-slate-950/70 p-4">
+        <div class="report-grid mt-5 grid gap-4 lg:grid-cols-2">
+
+          <!-- JA3 Fingerprint -->
+          <div class="rounded-xl border border-slate-800 bg-slate-950/70 p-5">
             <h3 class="font-semibold text-cyan-200">JA3 Fingerprint</h3>
-            <div class="mt-2 space-y-2">
+            <div class="mt-3 space-y-3">
               <div>
                 <p class="text-xs uppercase tracking-[0.28em] text-slate-400">Hash</p>
-                <code class="rounded bg-slate-800 px-2.5 py-1 text-xs text-cyan-200 font-mono">{{.ClientHello.JA3Hash}}</code>
+                <code class="ui-json-block mt-1 block rounded-md bg-slate-800 px-3 py-2 text-xs text-cyan-200 font-mono">{{.ClientHello.JA3Hash}}</code>
               </div>
               <div>
                 <p class="text-xs uppercase tracking-[0.28em] text-slate-400">Pre-Hash String</p>
-                <code class="rounded bg-slate-800 px-2.5 py-1 text-xs text-slate-300 font-mono break-all">{{.ClientHello.JA3String}}</code>
+                <div class="mt-1 rounded-md bg-slate-800 px-3 py-2.5 text-xs font-mono leading-6 break-all overflow-wrap-anywhere">
+                  {{if .TLSInfo}}
+                    <span class="tooltip-wrap ja3-seg ja3-version"><span class="ja3-seg ja3-version">{{.TLSInfo.JA3Version}}</span><span class="tooltip-box">TLS Version</span></span><span class="text-slate-500">,</span><span class="tooltip-wrap ja3-seg ja3-ciphers"><span class="ja3-seg ja3-ciphers">{{.TLSInfo.JA3Ciphers}}</span><span class="tooltip-box">Cipher Suites</span></span><span class="text-slate-500">,</span><span class="tooltip-wrap ja3-seg ja3-extensions"><span class="ja3-seg ja3-extensions">{{.TLSInfo.JA3Extensions}}</span><span class="tooltip-box">Extensions</span></span><span class="text-slate-500">,</span><span class="tooltip-wrap ja3-seg ja3-curves"><span class="ja3-seg ja3-curves">{{.TLSInfo.JA3Curves}}</span><span class="tooltip-box">Elliptic Curves</span></span><span class="text-slate-500">,</span><span class="tooltip-wrap ja3-seg ja3-points"><span class="ja3-seg ja3-points">{{.TLSInfo.JA3Points}}</span><span class="tooltip-box">Point Formats</span></span>
+                  {{else}}
+                    <span class="text-slate-300">{{.ClientHello.JA3String}}</span>
+                  {{end}}
+                </div>
+                <!-- Legend -->
+                <div class="mt-2 flex flex-wrap gap-2 text-xs">
+                  <span class="ja3-seg ja3-version">TLS Version</span>
+                  <span class="ja3-seg ja3-ciphers">Ciphers</span>
+                  <span class="ja3-seg ja3-extensions">Extensions</span>
+                  <span class="ja3-seg ja3-curves">Curves</span>
+                  <span class="ja3-seg ja3-points">Point Formats</span>
+                </div>
               </div>
             </div>
           </div>
 
-          <div class="rounded-2xl border border-slate-800 bg-slate-950/70 p-4">
-            <h3 class="font-semibold text-cyan-200">ClientHello Components</h3>
+          <!-- ClientHello Details -->
+          <div class="rounded-xl border border-slate-800 bg-slate-950/70 p-5">
+            <h3 class="font-semibold text-cyan-200">ClientHello Details</h3>
             <div class="mt-3 space-y-3 text-sm">
-              <div>
-                <p class="text-xs uppercase tracking-[0.28em] text-slate-400">Server Name (SNI)</p>
-                <p class="mt-1 text-slate-300">{{if .ClientHello.ServerName}}{{.ClientHello.ServerName}}{{else}}<span class="text-slate-500">Not provided</span>{{end}}</p>
+
+              <div class="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <p class="text-xs uppercase tracking-[0.28em] text-slate-400">Server Name (SNI)</p>
+                  <p class="mt-1 text-slate-300">{{if .ClientHello.ServerName}}{{.ClientHello.ServerName}}{{else}}<span class="text-slate-500">Not provided</span>{{end}}</p>
+                </div>
+                <div>
+                  <p class="text-xs uppercase tracking-[0.28em] text-slate-400">Captured At</p>
+                  <p class="mt-1 text-slate-300">{{.ClientHello.CapturedAt.Format "2006-01-02 15:04:05"}}</p>
+                </div>
               </div>
-              <div>
-                <p class="text-xs uppercase tracking-[0.28em] text-slate-400">TLS Version</p>
-                <p class="mt-1 text-slate-300">{{.ClientHello.ClientHelloVersion}}</p>
-              </div>
-              <div>
-                <p class="text-xs uppercase tracking-[0.28em] text-slate-400">Captured At</p>
-                <p class="mt-1 text-slate-300">{{.ClientHello.CapturedAt.Format "2006-01-02 15:04:05 MST"}}</p>
-              </div>
+
+              {{if .TLSInfo}}
+                <div>
+                  <p class="text-xs uppercase tracking-[0.28em] text-slate-400">Supported TLS Versions</p>
+                  <div class="mt-1.5 flex flex-wrap gap-1.5">
+                    {{range .TLSInfo.SupportedVersions}}
+                      <span class="inline-flex items-center rounded-full border border-indigo-500/60 bg-indigo-950/60 px-2.5 py-0.5 text-xs font-semibold text-indigo-300">{{.}}</span>
+                    {{end}}
+                  </div>
+                </div>
+
+                <div>
+                  <p class="text-xs uppercase tracking-[0.28em] text-slate-400">Offered Cipher Suites</p>
+                  <div class="mt-1.5 flex flex-wrap gap-1.5">
+                    {{range .TLSInfo.OfferedCiphers}}
+                      <span class="inline-flex items-center rounded-full border border-emerald-600/50 bg-emerald-950/50 px-2.5 py-0.5 text-xs font-semibold font-mono text-emerald-300">{{.}}</span>
+                    {{end}}
+                  </div>
+                </div>
+
+                <div>
+                  <p class="text-xs uppercase tracking-[0.28em] text-slate-400">Extensions</p>
+                  <div class="mt-1.5 flex flex-wrap gap-1.5">
+                    {{range .TLSInfo.Extensions}}
+                      <span class="inline-flex items-center rounded-full border border-violet-500/50 bg-violet-950/50 px-2.5 py-0.5 text-xs font-semibold font-mono text-violet-300">{{.}}</span>
+                    {{end}}
+                  </div>
+                </div>
+
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <p class="text-xs uppercase tracking-[0.28em] text-slate-400">Elliptic Curves</p>
+                    <div class="mt-1.5 flex flex-wrap gap-1.5">
+                      {{range .TLSInfo.SupportedCurves}}
+                        <span class="inline-flex items-center rounded-full border border-amber-500/50 bg-amber-950/50 px-2.5 py-0.5 text-xs font-semibold font-mono text-amber-300">{{.}}</span>
+                      {{end}}
+                    </div>
+                  </div>
+                  <div>
+                    <p class="text-xs uppercase tracking-[0.28em] text-slate-400">Point Formats</p>
+                    <div class="mt-1.5 flex flex-wrap gap-1.5">
+                      {{range .TLSInfo.SupportedPoints}}
+                        <span class="inline-flex items-center rounded-full border border-pink-500/50 bg-pink-950/50 px-2.5 py-0.5 text-xs font-semibold font-mono text-pink-300">{{.}}</span>
+                      {{end}}
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <p class="text-xs uppercase tracking-[0.28em] text-slate-400">Signature Schemes</p>
+                  <div class="mt-1.5 flex flex-wrap gap-1.5">
+                    {{range .TLSInfo.SignatureSchemes}}
+                      <span class="inline-flex items-center rounded-full border border-slate-600 bg-slate-800/60 px-2.5 py-0.5 text-xs font-semibold font-mono text-slate-300">{{.}}</span>
+                    {{end}}
+                  </div>
+                </div>
+
+                {{if .TLSInfo.SupportedProtos}}
+                  <div>
+                    <p class="text-xs uppercase tracking-[0.28em] text-slate-400">ALPN Protocols</p>
+                    <div class="mt-1.5 flex flex-wrap gap-1.5">
+                      {{range .TLSInfo.SupportedProtos}}
+                        <span class="inline-flex items-center rounded-full border border-cyan-500/50 bg-cyan-950/50 px-2.5 py-0.5 text-xs font-semibold font-mono text-cyan-300">{{.}}</span>
+                      {{end}}
+                    </div>
+                  </div>
+                {{end}}
+              {{end}}
+
             </div>
           </div>
         </div>
       {{else}}
-        <p class="mt-5 rounded-2xl border border-dashed border-slate-700 p-6 text-sm text-slate-400">No TLS ClientHello data available for this observation.</p>
+        <p class="mt-5 rounded-lg border border-dashed border-slate-700 p-6 text-sm text-slate-400">No TLS ClientHello data available for this observation.</p>
       {{end}}
     </section>
 
-    <section class="rounded-3xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
+    <!-- Issues -->
+    <section class="rounded-xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
       <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <h2 class="text-xl font-semibold text-white">Issues</h2>
-        <button id="copy-json" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm font-medium text-cyan-200 transition hover:bg-slate-800" type="button">Copy JSON</button>
+        <button id="copy-json" class="inline-flex shrink-0 items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm font-medium text-cyan-200 transition hover:bg-slate-800" type="button">Copy JSON</button>
       </div>
-      <p id="copy-status" class="mt-3 text-sm text-slate-400"></p>
+      <p id="copy-status" class="mt-2 text-xs text-slate-400"></p>
 
-      <div>
-        {{if .Report.Issues}}
-          <div class="mt-5 grid gap-3">
-            {{range .Report.Issues}}
-              <article class="rounded-2xl border border-slate-800 bg-slate-950/70 p-4">
-                <div class="flex flex-wrap items-center gap-2">
+      {{if .Report.Issues}}
+        <div class="mt-5 grid gap-4">
+          {{range .Report.Issues}}
+            <article class="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
+              <!-- Badges -->
+              <div class="report-badges flex flex-wrap items-center gap-2">
+                {{if eq .Category "tls"}}
+                  <span class="rounded-full bg-orange-900/50 border border-orange-700/50 px-2.5 py-1 text-xs text-orange-300">tls</span>
+                {{else if eq .Category "http"}}
+                  <span class="rounded-full bg-indigo-900/50 border border-indigo-700/50 px-2.5 py-1 text-xs text-indigo-300">http</span>
+                {{else}}
                   <span class="rounded-full bg-slate-800 px-2.5 py-1 text-xs text-slate-300">{{.Category}}</span>
-                  <span class="rounded-full bg-slate-800 px-2.5 py-1 text-xs text-slate-300">{{.Severity}}</span>
-                  <code class="rounded bg-slate-800 px-2.5 py-1 text-xs text-cyan-200">{{.Field}}</code>
+                {{end}}
+
+                {{if eq .Severity "high"}}
+                  <span class="rounded-full bg-red-900/50 border border-red-700/50 px-2.5 py-1 text-xs text-red-300">high</span>
+                {{else if eq .Severity "medium"}}
+                  <span class="rounded-full bg-amber-900/50 border border-amber-700/50 px-2.5 py-1 text-xs text-amber-300">medium</span>
+                {{else if eq .Severity "low"}}
+                  <span class="rounded-full bg-slate-700/70 px-2.5 py-1 text-xs text-slate-300">low</span>
+                {{else}}
+                  <span class="rounded-full bg-slate-800 px-2.5 py-1 text-xs text-slate-400">{{.Severity}}</span>
+                {{end}}
+
+                <code class="ui-inline-code rounded bg-slate-800 px-2.5 py-1 text-xs text-cyan-200">{{.Field}}</code>
+              </div>
+
+              <!-- Message -->
+              <p class="mt-2 text-sm leading-6 text-slate-300 ui-wrap-anywhere">{{.Message}}</p>
+
+              <!-- Value comparison -->
+              {{if and .Expected .Actual}}
+                <!-- Different: show both values -->
+                <div class="report-grid mt-3 grid gap-2 sm:grid-cols-2">
+                  <div class="rounded-md border border-emerald-800/50 bg-emerald-950/40 p-4 min-w-0">
+                    <p class="text-xs font-medium uppercase tracking-wide text-emerald-400 mb-2">Browser Profile</p>
+                    <pre class="json-pane max-h-60 text-xs text-emerald-300 font-mono">{{toJSON .Expected}}</pre>
+                  </div>
+                  <div class="rounded-md border border-red-800/50 bg-red-950/40 p-4 min-w-0">
+                    <p class="text-xs font-medium uppercase tracking-wide text-red-400 mb-2">Client Sent</p>
+                    <pre class="json-pane max-h-60 text-xs text-red-300 font-mono">{{toJSON .Actual}}</pre>
+                  </div>
                 </div>
-                <p class="mt-3 text-sm leading-6 text-slate-300">{{.Message}}</p>
-              </article>
-            {{end}}
-          </div>
-        {{else}}
-          <p class="mt-5 rounded-2xl border border-dashed border-slate-700 p-6 text-sm text-slate-400">No issues were reported for the best match.</p>
-        {{end}}
-      </div>
+              {{else if .Expected}}
+                <!-- Missing: show what the browser profile expects -->
+                <div class="mt-3">
+                  <div class="rounded-md border border-amber-800/50 bg-amber-950/30 p-4 min-w-0">
+                    <p class="text-xs font-medium uppercase tracking-wide text-amber-400 mb-2">Expected by Browser Profile</p>
+                    <pre class="json-pane max-h-60 text-xs text-amber-300 font-mono">{{toJSON .Expected}}</pre>
+                  </div>
+                </div>
+              {{else if .Actual}}
+                <!-- Extra: client sent something not in profile -->
+                <div class="mt-3">
+                  <div class="rounded-md border border-red-800/50 bg-red-950/30 p-4 min-w-0">
+                    <p class="text-xs font-medium uppercase tracking-wide text-red-400 mb-2">Client Sent (Not in Profile)</p>
+                    <pre class="json-pane max-h-60 text-xs text-red-300 font-mono">{{toJSON .Actual}}</pre>
+                  </div>
+                </div>
+              {{end}}
+            </article>
+          {{end}}
+        </div>
+      {{else}}
+        <p class="mt-5 rounded-lg border border-dashed border-slate-700 p-6 text-sm text-slate-400">No issues were reported for the best match.</p>
+      {{end}}
     </section>
   </main>
+
   <script id="report-json" type="application/json">{{.RawJSON}}</script>
   <script>
+    // Copy JSON
     document.getElementById('copy-json').addEventListener('click', async () => {
       const status = document.getElementById('copy-status');
       const json = document.getElementById('report-json').textContent;
       try {
         await navigator.clipboard.writeText(json);
         status.textContent = 'Copied report JSON.';
-      } catch (error) {
-        status.textContent = 'Copy failed. Select JSON from /api/reports/{{.ID}} instead.';
+      } catch {
+        status.textContent = 'Copy failed. Use /api/reports/{{.ID}} instead.';
       }
     });
   </script>
 </body>
 </html>
+{{end}}
+
+{{/* Ring chart sub-template */}}
+{{define "ring"}}
+{{$r := 44}}{{$circ := 276}}{{$pct := .value}}{{$offset := (printf "%.1f" (sub $circ (mul $circ (div $pct 100.0))))}}
+<div class="flex flex-col items-center gap-2">
+  <div class="relative">
+    <svg width="110" height="110" viewBox="0 0 110 110" class="ring-chart">
+      <circle class="ring-track" cx="55" cy="55" r="{{$r}}" stroke-width="10"/>
+      <circle class="ring-fill" cx="55" cy="55" r="{{$r}}" stroke-width="10"
+        stroke="{{.color}}"
+        stroke-dasharray="{{$circ}}"
+        stroke-dashoffset="{{$offset}}"/>
+    </svg>
+    <div class="absolute inset-0 flex flex-col items-center justify-center">
+      <span class="text-xl font-bold" style="color: {{.color}}">{{.value}}%</span>
+    </div>
+  </div>
+  <p class="text-xs uppercase tracking-[0.2em] text-slate-400">{{.label}}</p>
+</div>
 {{end}}

@@ -474,7 +474,7 @@ func TestReportView(t *testing.T) {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
 	body := rec.Body.String()
-	for _, expected := range []string{"curl/8.7.1 - Chrome 137", "82%", "User-Agent differs.", "Copy JSON"} {
+	for _, expected := range []string{"curl/8.7.1 \u2014 Chrome 137", "82%", "User-Agent differs.", "Copy JSON"} {
 		if !strings.Contains(body, expected) {
 			t.Fatalf("report page missing %q: %s", expected, body)
 		}

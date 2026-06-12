@@ -4,13 +4,13 @@
 
 | Phase | Component | Status | Notes |
 |-------|-----------|--------|-------|
-| 1 | Project Skeleton | ✅ 100% | Go module, `fp-lab serve` command, localhost:8080, embedded assets, health endpoint |
+| 1 | Project Skeleton | ✅ 100% | Go module, serve command, health endpoint |
 | 2 | Storage | ✅ 100% | SQLite with 3 tables, migrations, full CRUD repositories |
-| 3 | Browser Recording | ✅ 100% | UI at `/record`, HTTP header + JS signal capture, browser metadata |
-| 4 | Gate Endpoint | ✅ 100% | `/gate` handler, full request capture, JSON response with analysis |
+| 3 | Browser Recording | ✅ 100% | `/record` UI, headers + JS signals |
+| 4 | Gate Endpoint | ✅ 100% | `/gate` capture + analysis JSON response |
 | 5 | Analyzers | ✅ 100% | HTTP headers, TLS fields, client detection, 14+ analyzers |
-| 6 | Similarity Scoring | ✅ 100% | Weighted penalty system (0-100), ranked matches, explainable |
-| 7 | UI Reporting | ✅ 100% | Dashboard, report view, profile management, responsive design |
+| 6 | Similarity Scoring | ✅ 100% | Weighted 0-100 score, ranked explainable matches |
+| 7 | UI Reporting | ✅ 100% | Dashboard, report view, responsive profile management |
 | 8 | CLI Output | ⚠️ 50% | Basic startup logging only, missing list/export commands |
 
 **Overall: 87.5% Complete (7/8 phases)**
@@ -291,4 +291,3 @@ Project: Fingerprint Lab
 Purpose: Local developer tool for understanding HTTP client differences
 Tech Stack: Go, SQLite, Vanilla JS, Tailwind CSS
 Status: MVP Ready (Phase 7/8 complete)
-

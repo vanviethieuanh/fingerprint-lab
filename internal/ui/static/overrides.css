@@ -1,0 +1,22 @@
+.ui-min-w-0 {
+  min-width: 0;
+}
+
+.ui-wrap-anywhere {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.ui-inline-code {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  vertical-align: middle;
+}
+
+.ui-json-block {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}

@@ -1,6 +1,7 @@
 # Implementation Plan
 
-This document tracks the build phases for Fingerprint Lab. The README describes the product; this file describes execution order.
+This document tracks the build phases for Fingerprint Lab.
+The README describes the product; this file describes execution order.
 
 ## Stack Decisions
 
@@ -50,7 +51,8 @@ Goal: persist raw observations, profiles, and reports locally.
 
 Goal: convert incoming requests into raw observations.
 
-- Capture method, path, query, protocol, host, headers, user agent, remote address, and timestamps.
+- Capture method, path, query, protocol, host, headers, user agent,
+  remote address, and timestamps.
 - Capture TLS connection state when available.
 - Treat header ordering as best-effort with standard `net/http`.
 - Avoid storing full request bodies by default.

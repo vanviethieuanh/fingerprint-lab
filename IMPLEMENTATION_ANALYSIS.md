@@ -2,7 +2,11 @@
 
 ## Executive Summary
 
-The Fingerprint Lab codebase is **substantially complete** with **7 out of 8 phases** implemented and working. All critical functionality is operational, with comprehensive tests passing. The only phase requiring work is Phase 8 (CLI Output), which is partially implemented.
+The Fingerprint Lab codebase is **substantially complete** with
+**7 out of 8 phases** implemented and working.
+All critical functionality is operational, with comprehensive tests passing.
+The only phase requiring work is Phase 8 (CLI Output), which is partially
+implemented.
 
 **Build Status**: ✅ Compiles successfully  
 **Test Status**: ✅ All tests passing (30+ tests)  
@@ -31,7 +35,11 @@ The Fingerprint Lab codebase is **substantially complete** with **7 out of 8 pha
 
 **CLI Usage:**
 ```bash
-fp-lab serve [--addr localhost:8080] [--db ./fingerprint-lab.db] [--https] [--https-addr localhost:8443]
+fp-lab serve \
+  [--addr localhost:8080] \
+  [--db ./fingerprint-lab.db] \
+  [--https] \
+  [--https-addr localhost:8443]
 ```
 
 ---
@@ -125,7 +133,8 @@ CREATE TABLE reports (
 - Content-Length
 
 **Files:**
-- `/internal/ui/templates/record.html` (89 lines) - Browser recording page with inline JavaScript
+- `/internal/ui/templates/record.html` (89 lines) - Browser recording page
+  with inline JavaScript
 - `/internal/ui/templates/home.html` (138 lines) - Dashboard showing captured profiles
 - `/internal/server/server.go` (lines 134-223) - handleCreateProfile endpoint
 - Tests: `/internal/server/server_test.go` - TestCreateProfileCapturesBrowserObservation
@@ -167,7 +176,8 @@ CREATE TABLE reports (
 **Files:**
 - `/internal/server/server.go` (lines 484-576) - handleGate endpoint
 - `/internal/collector/http.go` (82 lines) - CaptureRequest function
-- Tests: `/internal/server/server_test.go` - TestGateCapturesObservation, TestGateAnalyzesAgainstProfile
+- Tests: `/internal/server/server_test.go` - TestGateCapturesObservation,
+  TestGateAnalyzesAgainstProfile
 
 ---
 
@@ -215,7 +225,8 @@ CREATE TABLE reports (
 
 **Files:**
 - `/internal/analyzer/analyzer.go` (435 lines)
-- Tests: `/internal/analyzer/analyzer_test.go` (234 lines) - 6 passing tests including regression tests
+- Tests: `/internal/analyzer/analyzer_test.go` (234 lines) - 6 passing tests,
+  including regression tests
 
 **Known Limitations (Noted in Code):**
 - JA3 fingerprinting unavailable (Go net/http doesn't expose raw ClientHello)
@@ -318,7 +329,10 @@ CREATE TABLE reports (
 
 **Example Output:**
 ```
-fingerprint lab server started addr=localhost:8080 url=http://localhost:8080 db=./fingerprint-lab.db
+fingerprint lab server started \
+  addr=localhost:8080 \
+  url=http://localhost:8080 \
+  db=./fingerprint-lab.db
 fingerprint lab HTTPS server started addr=localhost:8443 url=https://localhost:8443 ...
 ```
 
@@ -377,9 +391,11 @@ ok  	fingerprint-lab/internal/tlscert     (cached)
 
 ### Key Test Coverage
 
-- **Analyzer**: Profile ranking, no profiles scenario, HTTP/TLS differences, JSON stability
+- **Analyzer**: Profile ranking, no profiles scenario, HTTP/TLS differences,
+  and JSON stability
 - **Collector**: HTTP and TLS capture with/without HTTPS
-- **Server**: Profile creation/listing/deletion, gate observation, report retrieval, UI rendering
+- **Server**: Profile creation/listing/deletion, gate observation,
+  report retrieval, and UI rendering
 - **Storage**: CRUD operations, JSON validation, cascade deletes, report queries
 - **TLS Cert**: Self-signed certificate generation and reusability
 
@@ -542,11 +558,17 @@ func runServe(args []string) {
 
 ## Known Issues & Limitations
 
-1. **JA3 Fingerprinting** - Go's net/http doesn't expose raw ClientHello after TLS handshake. Issue marked as "info" level in reports.
+1. **JA3 Fingerprinting** - Go's net/http does not expose raw ClientHello
+   after TLS handshake.
+   The issue is marked as "info" level in reports.
 
-2. **HTTP/2 SETTINGS** - Requires lower-level HTTP/2 capture beyond Go's standard library. Issue marked as "info" level.
+2. **HTTP/2 SETTINGS** - Requires lower-level HTTP/2 capture beyond Go's
+   standard library.
+   The issue is marked as "info" level.
 
-3. **CLI Output** - Phase 8 is only partially implemented. No dedicated CLI commands for listing profiles or exporting reports to terminal.
+3. **CLI Output** - Phase 8 is only partially implemented.
+   No dedicated CLI commands exist for listing profiles or exporting reports
+   to terminal.
 
 4. **Header Ordering** - Currently not analyzed. Could be added as a future enhancement.
 
@@ -652,4 +674,7 @@ The Fingerprint Lab codebase is **production-ready for MVP use** with:
 - Excellent test coverage (30+ tests passing)
 - Clean, maintainable code architecture
 
-Only Phase 8 (CLI Output) remains partially incomplete, which is non-critical for the web UI workflow. The tool is fully functional for its intended use case: capturing browser profiles and analyzing client requests against them.
+Only Phase 8 (CLI Output) remains partially incomplete, which is non-critical
+for the web UI workflow.
+The tool is fully functional for its intended use case: capturing browser
+profiles and analyzing client requests against them.

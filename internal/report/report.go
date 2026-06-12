@@ -8,9 +8,11 @@ type Report struct {
 }
 
 type Match struct {
-	ProfileID  string `json:"profile_id"`
-	Label      string `json:"label"`
-	Similarity int    `json:"similarity"`
+	ProfileID      string `json:"profile_id"`
+	Label          string `json:"label"`
+	Similarity     int    `json:"similarity"`
+	TLSSimilarity  int    `json:"tls_similarity"`
+	HTTPSimilarity int    `json:"http_similarity"`
 }
 
 type Issue struct {

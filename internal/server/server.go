@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html/template"
 	"log/slog"
 	"net/http"
@@ -45,10 +46,31 @@ type reportView struct {
 	ObservationID  string
 	ClientLabel    string
 	Similarity     int
+	TLSSimilarity  int
+	HTTPSimilarity int
 	CreatedAt      time.Time
 	Report         report.Report
 	RawJSON        string
 	ClientHello    *storage.ClientHelloData
+	TLSInfo        *tlsInfoView
+}
+
+// tlsInfoView holds decoded ClientHello fields for template rendering.
+type tlsInfoView struct {
+	VersionName       string
+	OfferedCiphers    []string
+	SupportedCurves   []string
+	SupportedPoints   []string
+	SignatureSchemes   []string
+	SupportedVersions []string
+	Extensions        []string
+	SupportedProtos   []string
+	// JA3 segments for color-highlighted display
+	JA3Version    string
+	JA3Ciphers    string
+	JA3Extensions string
+	JA3Curves     string
+	JA3Points     string
 }
 
 type templateSet struct {
@@ -470,6 +492,11 @@ func (s *Server) handleReportView(w http.ResponseWriter, r *http.Request) {
 	}
 	if reportData.BestMatch != nil {
 		view.Similarity = reportData.BestMatch.Similarity
+		view.TLSSimilarity = reportData.BestMatch.TLSSimilarity
+		view.HTTPSimilarity = reportData.BestMatch.HTTPSimilarity
+	}
+	if clientHello != nil {
+		view.TLSInfo = decodeTLSInfo(clientHello)
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -627,6 +654,228 @@ func (s *Server) profileObservations(ctx context.Context) ([]analyzer.ProfileObs
 	}
 
 	return observations, nil
+}
+
+func decodeTLSInfo(ch *storage.ClientHelloData) *tlsInfoView {
+	info := &tlsInfoView{
+		VersionName: tlsVersionName(ch.ClientHelloVersion),
+	}
+
+	var ciphers []uint16
+	if json.Unmarshal(ch.OfferedCiphers, &ciphers) == nil {
+		for _, c := range ciphers {
+			info.OfferedCiphers = append(info.OfferedCiphers, tlsCipherName(c))
+		}
+	}
+
+	var curves []uint16
+	if json.Unmarshal(ch.SupportedCurves, &curves) == nil {
+		for _, c := range curves {
+			info.SupportedCurves = append(info.SupportedCurves, tlsCurveName(c))
+		}
+	}
+
+	var points []uint8
+	if json.Unmarshal(ch.SupportedPoints, &points) == nil {
+		for _, p := range points {
+			info.SupportedPoints = append(info.SupportedPoints, pointFormatName(p))
+		}
+	}
+
+	var schemes []uint16
+	if json.Unmarshal(ch.SignatureSchemes, &schemes) == nil {
+		for _, s := range schemes {
+			info.SignatureSchemes = append(info.SignatureSchemes, sigSchemeName(s))
+		}
+	}
+
+	var versions []uint16
+	if json.Unmarshal(ch.SupportedVersions, &versions) == nil {
+		for _, v := range versions {
+			info.SupportedVersions = append(info.SupportedVersions, tlsVersionName(v))
+		}
+	}
+
+	var exts []uint16
+	if json.Unmarshal(ch.Extensions, &exts) == nil {
+		for _, e := range exts {
+			info.Extensions = append(info.Extensions, tlsExtensionName(e))
+		}
+	}
+
+	var protos []string
+	if json.Unmarshal(ch.SupportedProtos, &protos) == nil {
+		info.SupportedProtos = protos
+	}
+
+	// Build JA3 segments from stored arrays for highlighted display.
+	// JA3String format: SSLVersion,Ciphers,Extensions,EllipticCurves,PointFormats
+	// (all values comma-joined within groups too)
+	parts := strings.SplitN(ch.JA3String, ",", 2)
+	if len(parts) == 2 {
+		info.JA3Version = parts[0]
+		// Remaining: Ciphers,Extensions,EllipticCurves,PointFormats
+		// Count by known group sizes (ciphers, extensions, curves, points)
+		cipherCount := len(ciphers)
+		extCount := len(exts)
+		curveCount := len(curves)
+
+		all := strings.Split(parts[1], ",")
+		i := 0
+		if cipherCount <= len(all) {
+			info.JA3Ciphers = strings.Join(all[i:i+cipherCount], ",")
+			i += cipherCount
+		}
+		if extCount <= len(all)-i {
+			info.JA3Extensions = strings.Join(all[i:i+extCount], ",")
+			i += extCount
+		}
+		if curveCount <= len(all)-i {
+			info.JA3Curves = strings.Join(all[i:i+curveCount], ",")
+			i += curveCount
+		}
+		if i < len(all) {
+			info.JA3Points = strings.Join(all[i:], ",")
+		}
+	} else {
+		info.JA3Version = ch.JA3String
+	}
+
+	return info
+}
+
+func tlsVersionName(v uint16) string {
+	switch v {
+	case 0x0304:
+		return "TLS 1.3"
+	case 0x0303:
+		return "TLS 1.2"
+	case 0x0302:
+		return "TLS 1.1"
+	case 0x0301:
+		return "TLS 1.0"
+	case 0x0300:
+		return "SSL 3.0"
+	default:
+		return fmt.Sprintf("0x%04X", v)
+	}
+}
+
+func tlsCipherName(c uint16) string {
+	names := map[uint16]string{
+		0x1301: "TLS_AES_128_GCM_SHA256",
+		0x1302: "TLS_AES_256_GCM_SHA384",
+		0x1303: "TLS_CHACHA20_POLY1305_SHA256",
+		0xC02B: "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256",
+		0xC02C: "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384",
+		0xC02F: "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+		0xC030: "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+		0xC013: "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA",
+		0xC014: "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA",
+		0xC009: "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA",
+		0xC00A: "TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA",
+		0x009C: "TLS_RSA_WITH_AES_128_GCM_SHA256",
+		0x009D: "TLS_RSA_WITH_AES_256_GCM_SHA384",
+		0x002F: "TLS_RSA_WITH_AES_128_CBC_SHA",
+		0x0035: "TLS_RSA_WITH_AES_256_CBC_SHA",
+		0xCCA8: "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256",
+		0xCCA9: "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256",
+	}
+	if name, ok := names[c]; ok {
+		return fmt.Sprintf("%s (0x%04X)", name, c)
+	}
+	return fmt.Sprintf("0x%04X", c)
+}
+
+func tlsCurveName(c uint16) string {
+	names := map[uint16]string{
+		29: "x25519",
+		23: "secp256r1",
+		24: "secp384r1",
+		25: "secp521r1",
+		256: "ffdhe2048",
+		257: "ffdhe3072",
+	}
+	if name, ok := names[c]; ok {
+		return fmt.Sprintf("%s (%d)", name, c)
+	}
+	return fmt.Sprintf("%d", c)
+}
+
+func pointFormatName(p uint8) string {
+	switch p {
+	case 0:
+		return "uncompressed (0)"
+	case 1:
+		return "ansiX962_compressed_prime (1)"
+	case 2:
+		return "ansiX962_compressed_char2 (2)"
+	default:
+		return fmt.Sprintf("%d", p)
+	}
+}
+
+func sigSchemeName(s uint16) string {
+	names := map[uint16]string{
+		0x0401: "rsa_pkcs1_sha256",
+		0x0501: "rsa_pkcs1_sha384",
+		0x0601: "rsa_pkcs1_sha512",
+		0x0403: "ecdsa_secp256r1_sha256",
+		0x0503: "ecdsa_secp384r1_sha384",
+		0x0603: "ecdsa_secp521r1_sha512",
+		0x0804: "rsa_pss_rsae_sha256",
+		0x0805: "rsa_pss_rsae_sha384",
+		0x0806: "rsa_pss_rsae_sha512",
+		0x0807: "ed25519",
+		0x0808: "ed448",
+		0x0809: "rsa_pss_pss_sha256",
+		0x080A: "rsa_pss_pss_sha384",
+		0x080B: "rsa_pss_pss_sha512",
+		0x0201: "rsa_pkcs1_sha1",
+		0x0203: "ecdsa_sha1",
+	}
+	if name, ok := names[s]; ok {
+		return fmt.Sprintf("%s (0x%04X)", name, s)
+	}
+	return fmt.Sprintf("0x%04X", s)
+}
+
+func tlsExtensionName(e uint16) string {
+	names := map[uint16]string{
+		0:     "server_name",
+		1:     "max_fragment_length",
+		5:     "status_request",
+		10:    "supported_groups",
+		11:    "ec_point_formats",
+		13:    "signature_algorithms",
+		14:    "use_srtp",
+		15:    "heartbeat",
+		16:    "application_layer_protocol_negotiation",
+		17:    "status_request_v2",
+		18:    "signed_certificate_timestamp",
+		21:    "padding",
+		22:    "encrypt_then_mac",
+		23:    "extended_master_secret",
+		27:    "compress_certificate",
+		28:    "record_size_limit",
+		35:    "session_ticket",
+		41:    "pre_shared_key",
+		42:    "early_data",
+		43:    "supported_versions",
+		44:    "cookie",
+		45:    "psk_key_exchange_modes",
+		47:    "certificate_authorities",
+		48:    "oid_filters",
+		49:    "post_handshake_auth",
+		50:    "signature_algorithms_cert",
+		51:    "key_share",
+		17513: "encrypted_client_hello",
+		65281: "renegotiation_info",
+	}
+	if name, ok := names[e]; ok {
+		return fmt.Sprintf("%s (%d)", name, e)
+	}
+	return fmt.Sprintf("%d", e)
 }
 
 func reportSimilarity(match *report.Match) int {
