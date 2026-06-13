@@ -128,8 +128,7 @@ func compare(client, profile observationData) compareResult {
 			Actual:   clientUA,
 			Message:  "User-Agent identifies the request as " + clientName + " rather than a browser.",
 		}, 10)
-	}
-	if clientUA != "" && profileUA != "" && browserFamily(clientUA) != browserFamily(profileUA) {
+	} else if clientUA != "" && profileUA != "" && browserFamily(clientUA) != browserFamily(profileUA) {
 		addHTTP(report.Issue{
 			Category: "http",
 			Severity: "medium",

@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"net/http"
 	"time"
+
+	"fingerprint-lab/internal/report"
 )
 
 //go:embed templates/*.html static/*
@@ -14,9 +16,12 @@ var files embed.FS
 
 func Templates() (*template.Template, error) {
 	funcs := template.FuncMap{
-		"localTime": localTime,
-		"toJSON":    toJSON,
-		"dict":      dict,
+		"localTime":       localTime,
+		"toJSON":          toJSON,
+		"safeJSON":        safeJSON,
+		"issuesByCategory": issuesByCategory,
+		"hasIssues":       hasIssues,
+		"dict":            dict,
 		"sub": func(a, b any) float64 { return toFloat(a) - toFloat(b) },
 		"mul": func(a, b any) float64 { return toFloat(a) * toFloat(b) },
 		"div": func(a, b any) float64 {
@@ -78,4 +83,29 @@ func toJSON(v any) string {
 		return ""
 	}
 	return string(b)
+}
+
+func safeJSON(s string) template.JS {
+	return template.JS(s)
+}
+
+func issuesByCategory(issues []report.Issue, category string) []report.Issue {
+	var filtered []report.Issue
+	for _, issue := range issues {
+		if issue.Category == category {
+			filtered = append(filtered, issue)
+		}
+	}
+	return filtered
+}
+
+func hasIssues(issues []report.Issue, categories ...string) bool {
+	for _, issue := range issues {
+		for _, cat := range categories {
+			if issue.Category == cat {
+				return true
+			}
+		}
+	}
+	return false
 }

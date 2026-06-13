@@ -1,0 +1,9 @@
+version: "3"
+
+tasks:
+  default:
+    desc: Build and start the server in HTTPS mode
+    cmds:
+      - go build -o fp-lab ./cmd/fp-lab
+      - ./fp-lab serve --https
+    silent: false
