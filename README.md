@@ -12,6 +12,8 @@ The primary question Fingerprint Lab answers is:
 
 > Why does this client look different from a real browser?
 
+![Sample report page](docs/report-screenshot.png)
+
 ## Goals
 
 - Capture observations from real browsers.
